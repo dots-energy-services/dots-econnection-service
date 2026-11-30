@@ -298,6 +298,11 @@ class PortfolioOptimizationProblem:
         dhw_heat_profile = np.array(dhw_profile) * heat_capacity_water * (heat_pump_params.dhw_temp_set - heat_pump_params.dhw_temp_tap)
         dhw_heat_profile_dict = self.it2dict(dhw_heat_profile)
 
+        # energy_to_buffer = (heat_in - heat_out) * time_step
+        # temperature += energy_to_buffer/self.capacitance
+
+        q_water_hor = dhw_heat_profile_dict[len(self.model.time_index_p) - 1] * self.model.dt
+        t_drop_hor = q_water_hor / heat_pump_params.buffer_capacitance_kwh
         # Parameters
         # DHW
         self.model.Q_to_dhw = pyo.Param(self.model.time_index_p, within=pyo.NonNegativeReals, initialize=dhw_heat_profile_dict)
@@ -315,7 +320,7 @@ class PortfolioOptimizationProblem:
         self.model.C_buffer = pyo.Param(within=pyo.NonNegativeReals, initialize=heat_pump_params.buffer_capacitance_kwh)
         self.model.T_dhw_min = pyo.Param(within=pyo.NonNegativeReals, initialize=heat_pump_params.dhw_temp_min)
         self.model.T_dhw_max = pyo.Param(within=pyo.NonNegativeReals, initialize=heat_pump_params.dhw_temp_max)
-        self.model.T_dhw_hor = pyo.Param(within=pyo.NonNegativeReals, initialize=heat_pump_params.dhw_temp_hor)
+        self.model.T_dhw_hor = pyo.Param(within=pyo.NonNegativeReals, initialize=heat_pump_params.dhw_temp_hor - t_drop_hor)
         self.model.T_buffer_min = pyo.Param(within=pyo.NonNegativeReals, initialize=heat_pump_params.buffer_temp_min)
         self.model.T_buffer_max = pyo.Param(within=pyo.NonNegativeReals, initialize=heat_pump_params.buffer_temp_max)
         self.model.T_buffer_hor = pyo.Param(within=pyo.NonNegativeReals, initialize=heat_pump_params.buffer_temp_hor)
