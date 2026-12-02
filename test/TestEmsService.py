@@ -299,37 +299,43 @@ class TestEmsOptimization(EmsTest):
             self.assertEqual(dp.value, 0.0 )
 
     def test_ev_model_v2g_force_charge(self):
-        energy_system = self.load_esdl_file(str(Path(__file__).parent /'test-ev-model-v2g-force_charge.esdl'))
-        service = self.init_e_connection_service(energy_system)
+        subtest_files = [
+            ('test-ev-model-v2g-force_charge.esdl', True),
+            ('test-ev-model-v2g-disabled.esdl', False)
+        ]
+        for subtest_file, v2g_enabled in subtest_files:
+            with self.subTest(subtest_file=subtest_file, v2g_enabled=v2g_enabled):
+                energy_system = self.load_esdl_file(str(Path(__file__).parent / f'{subtest_file}'))
+                service = self.init_e_connection_service(energy_system)
 
-        # Electricity demand
-        edemand_param = self.get_default_set_params()
-        edemand_param["potential_active_power"] = [0.0 for _ in range(48)]
-        edemand_param["active_power"] = [0.0 for _ in range(48)]
-        edemand_param["reactive_power"] = [0.0 for _ in range(48)]
+                # Electricity demand
+                edemand_param = self.get_default_set_params()
+                edemand_param["potential_active_power"] = [0.0 for _ in range(48)]
+                edemand_param["active_power"] = [0.0 for _ in range(48)]
+                edemand_param["reactive_power"] = [0.0 for _ in range(48)]
 
-        max_to_charge = 15 - (0.8 * 15 - 4.58)
-        n_time_steps_possible_charge = int(math.floor(max_to_charge / (0.25*11)))
-        esdl_id_to_test = "1412f71f-a9d2-4c66-a834-385cf91c3767"
-        
-        ev_charging_station = service.asset_portfolios[esdl_id_to_test]['EVChargingStation']['esdl_object']
-        soc_when_leaving = 0.8*15
-        initial_soc = soc_when_leaving - 1.0
-        prev_soc = initial_soc
-        start_date_time = datetime(2024,1,14, 0, 0, 0)
-        for i in range(0, n_time_steps_possible_charge):
-            time_steps_to_charge_remaining = n_time_steps_possible_charge - i
-            edemand_param['day_ahead_prices'] = [1.23 for _ in range(time_steps_to_charge_remaining)] + [800.0 for _ in range(48 - time_steps_to_charge_remaining)]
-            date_time = start_date_time + timedelta(seconds=i*900)
-            time_step = TimeStepInformation(i,96)
-            # TODO: fix testcase logic seems to work
-            ret_val = service.calculate_dispatch(edemand_param, date_time, time_step, esdl_id_to_test, energy_system)
-            time_step_2 = TimeStepInformation(i + 1,96)
-            ev_params = service.esdl_entity_parser.get_ev_parameters(ev_charging_station, date_time, SIMULATION_DURATION_IN_SECONDS, 900, time_step_2)
-            self.assertGreaterEqual(ev_params.current_soc_kwh, prev_soc)
-            prev_soc = ev_params.current_soc_kwh
+                max_to_charge = 15 - (0.8 * 15 - 4.58)
+                n_time_steps_possible_charge = int(math.floor(max_to_charge / (0.25*11)))
+                esdl_id_to_test = "1412f71f-a9d2-4c66-a834-385cf91c3767"
 
-        self.assertGreater(prev_soc, soc_when_leaving)
+                ev_charging_station = service.asset_portfolios[esdl_id_to_test]['EVChargingStation']['esdl_object']
+                soc_when_leaving = 0.8*15
+                initial_soc = soc_when_leaving - 1.0
+                prev_soc = initial_soc
+                start_date_time = datetime(2024,1,14, 0, 0, 0)
+                for i in range(0, n_time_steps_possible_charge):
+                    time_steps_to_charge_remaining = n_time_steps_possible_charge - i
+                    edemand_param['day_ahead_prices'] = [1.23 for _ in range(time_steps_to_charge_remaining)] + [800.0 for _ in range(48 - time_steps_to_charge_remaining)]
+                    date_time = start_date_time + timedelta(seconds=i*900)
+                    time_step = TimeStepInformation(i,96)
+                    # TODO: fix testcase logic seems to work
+                    ret_val = service.calculate_dispatch(edemand_param, date_time, time_step, esdl_id_to_test, energy_system)
+                    time_step_2 = TimeStepInformation(i + 1,96)
+                    ev_params = service.esdl_entity_parser.get_ev_parameters(ev_charging_station, date_time, SIMULATION_DURATION_IN_SECONDS, 900, time_step_2)
+                    self.assertGreaterEqual(ev_params.current_soc_kwh, prev_soc)
+                    prev_soc = ev_params.current_soc_kwh
+
+                self.assertEqual(prev_soc - soc_when_leaving > 1.0e-4, v2g_enabled)
 
     def test_ev_arrives_soc_is_zero(self):
         pass
