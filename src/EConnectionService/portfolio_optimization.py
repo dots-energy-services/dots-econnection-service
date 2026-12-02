@@ -183,7 +183,6 @@ class PortfolioOptimizationProblem:
         def soc_update_charge_v2g(model, t):
             if (any(arr_ptu <= t <= dep_ptu + 1 for arr_ptu, dep_ptu in
                     zip(arrival_ptus, departure_ptus))) and t > 0:
-                # m.soc[t + 1] == m.soc[t] + (m.ch_eff * m.p_ch[t] - 1 / m.dis_ch_eff * (m.p_bat_use[t] + m.p_bat_sell[t])) * m.dt
                 return model.soc_ev[t] == model.soc_ev[t-1] + (model.ch_eff_ev * model.p_ev[t-1] - 1 / model.ch_eff_ev * (model.p_ev_use[t-1] + model.p_ev_sell[t-1])) * model.dt
             else:
                 return pyo.Constraint.Skip
@@ -199,8 +198,9 @@ class PortfolioOptimizationProblem:
             self.model.con_soc_ev_update_ch = pyo.Constraint(self.model.time_index_soc, rule=soc_update_charge_v2g)
         else:
             self.model.con_soc_ev_update_ch = pyo.Constraint(self.model.time_index_soc, rule=soc_update_charge)
+
         self.has_ev = True
-        self.has_v2g = ev_params.implements_v2g
+        self.has_ev_v2g = ev_params.implements_v2g
 
     def create_pv(self, potential_active_power: list):
         # Parameters

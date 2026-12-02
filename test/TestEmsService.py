@@ -308,12 +308,13 @@ class TestEmsOptimization(EmsTest):
         edemand_param["active_power"] = [0.0 for _ in range(48)]
         edemand_param["reactive_power"] = [0.0 for _ in range(48)]
 
-        max_to_charge = 75 - (0.8 * 75 - 4.58)
+        max_to_charge = 15 - (0.8 * 15 - 4.58)
         n_time_steps_possible_charge = int(math.floor(max_to_charge / (0.25*11)))
         esdl_id_to_test = "1412f71f-a9d2-4c66-a834-385cf91c3767"
         
         ev_charging_station = service.asset_portfolios[esdl_id_to_test]['EVChargingStation']['esdl_object']
-        initial_soc = 0.8*75 - 4.58
+        soc_when_leaving = 0.8*15
+        initial_soc = soc_when_leaving - 1.0
         prev_soc = initial_soc
         start_date_time = datetime(2024,1,14, 0, 0, 0)
         for i in range(0, n_time_steps_possible_charge):
@@ -328,7 +329,7 @@ class TestEmsOptimization(EmsTest):
             self.assertGreaterEqual(ev_params.current_soc_kwh, prev_soc)
             prev_soc = ev_params.current_soc_kwh
 
-        self.assertGreater(prev_soc, initial_soc)
+        self.assertGreater(prev_soc, soc_when_leaving)
 
     def test_ev_arrives_soc_is_zero(self):
         pass
