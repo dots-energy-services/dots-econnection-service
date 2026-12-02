@@ -87,6 +87,7 @@ class PortfolioOptimizationProblem:
         LOGGER.info(f"efficiency: {ev_params.efficiency}")
         LOGGER.info(f"min power kw: {ev_params.min_power_kw}")
         LOGGER.info(f"min soc kwh: {ev_params.min_soc_kwh}")
+        LOGGER.info(f"Implements V2G: {ev_params.implements_v2g}")
 
         # Parameters
         # Numbers
