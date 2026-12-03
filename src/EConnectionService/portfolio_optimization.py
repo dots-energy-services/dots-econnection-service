@@ -8,7 +8,8 @@ from pyomo.core.base.var import ScalarVar
 from pyomo.core.base.param import IndexedParam, ScalarParam
 from typing import Optional
 
-from EConnectionService.esdl_entity_parameter_parser import EVParameters, EsdlEntityParameterParser
+from EConnectionService.Constants import Constants
+from EConnectionService.esdl_entity_parameter_parser import EVParameters, EsdlEntityParameterParser, HybridHeatPumpParameters
 
 
 class PortfolioOptimizationProblem:
@@ -25,13 +26,19 @@ class PortfolioOptimizationProblem:
         self.has_heat_pump = False
         self.has_hybrid_heat_pump = False
         self.has_ev = False
+        self.has_ev_v2g = False
 
     def create_time(self, time_params: dict):
+        amount_of_binary_time_steps = 6
         self.model.time_index_p = pyo.RangeSet(0, time_params['n_steps'] - 1)
         self.model.time_index_p1 = pyo.RangeSet(0, 0)
         self.model.time_index_soc = pyo.RangeSet(0, time_params['n_steps'])
+        self.model.time_index_bin = pyo.RangeSet(0, amount_of_binary_time_steps - 1)
+        self.model.time_index_no_bin = pyo.RangeSet(amount_of_binary_time_steps, time_params['n_steps'] - 1)
+        self.model.time_index_no_bin_soc = pyo.RangeSet(amount_of_binary_time_steps, time_params['n_steps'])
         self.model.dt = pyo.Param(initialize=time_params['dt'] / 3600)
         self.model.time_step_nr = pyo.Param(initialize=time_params['time_step_nr'])
+        self.model.time_index_last = pyo.RangeSet(time_params['n_steps'] - 1, time_params['n_steps'] - 1)
 
     def create_electricity_demand(self, active_power: list):
         # Parameters
@@ -64,11 +71,13 @@ class PortfolioOptimizationProblem:
         prev_var_names = [
             ('p_ev', len(self.model.time_index_p)), 
             ('soc_ev', len(self.model.time_index_soc)),
-            ('p_ev_use', len(self.model.time_index_p)),
-            ('p_ev_sell', len(self.model.time_index_p)),
-            ('z_ch_ev', len(self.model.time_index_p)),
-            ('z_dis_ch_ev', len(self.model.time_index_p)),
+            ('z_ch_ev', len(self.model.time_index_p))
         ]
+        if ev_params.implements_v2g:
+            prev_var_names.append(('z_dis_ch_ev', len(self.model.time_index_p)))
+            prev_var_names.append(('p_ev_use', len(self.model.time_index_p)))
+            prev_var_names.append(('p_ev_sell', len(self.model.time_index_p)))
+            
         previous_values = self.get_previous_values_from_solution(prev_var_names)
 
 
@@ -80,6 +89,7 @@ class PortfolioOptimizationProblem:
         LOGGER.info(f"efficiency: {ev_params.efficiency}")
         LOGGER.info(f"min power kw: {ev_params.min_power_kw}")
         LOGGER.info(f"min soc kwh: {ev_params.min_soc_kwh}")
+        LOGGER.info(f"Implements V2G: {ev_params.implements_v2g}")
 
         # Parameters
         # Numbers
@@ -105,25 +115,30 @@ class PortfolioOptimizationProblem:
         self.model.soc_ev = pyo.Var(self.model.time_index_soc, within=pyo.NonNegativeReals,
                                     initialize=previous_values['soc_ev'])
         self.model.p_ev = pyo.Var(self.model.time_index_p, within=pyo.NonNegativeReals, initialize=previous_values['p_ev'])
-        self.model.p_ev_use = pyo.Var(self.model.time_index_p, within=pyo.NonNegativeReals, initialize=previous_values['p_ev_use'])
-        self.model.p_ev_sell = pyo.Var(self.model.time_index_p, within=pyo.NonNegativeReals, initialize=previous_values['p_ev_sell'])
+        self.model.z_ch_ev = pyo.Var(self.model.time_index_p, domain=lambda m, t: pyo.Binary if t in m.time_index_bin else pyo.UnitInterval, initialize=previous_values["z_ch_ev"])
 
-        self.model.z_ch_ev = pyo.Var(self.model.time_index_p, within=pyo.Binary, initialize=previous_values['z_ch_ev'])
-        self.model.z_dis_ch_ev = pyo.Var(self.model.time_index_p, within=pyo.Binary, initialize=previous_values['z_dis_ch_ev'])
+        if ev_params.implements_v2g:
+            self.model.p_ev_use = pyo.Var(self.model.time_index_p, within=pyo.NonNegativeReals, initialize=previous_values['p_ev_use'])
+            self.model.p_ev_sell = pyo.Var(self.model.time_index_p, within=pyo.NonNegativeReals, initialize=previous_values['p_ev_sell'])
 
-        self.model.con_exclusive_dis_and_ch_ev = pyo.Constraint(
-            self.model.time_index_p, rule=lambda m, t:
-            m.z_ch_ev[t] + m.z_dis_ch_ev[t] <= 1
-        )
-        self.model.con_ev_dch_limit_upper = pyo.Constraint(
-            self.model.time_index_p, rule=lambda m, t:
-             1 / m.ch_eff_ev * (m.p_ev_use[t] + m.p_ev_sell[t]) <= m.z_dis_ch_ev[t] * m.max_ch_rate_ev * m.availability_ev[t]
-        )
+            self.model.z_dis_ch_ev = pyo.Var(self.model.time_index_p, domain=lambda m, t: pyo.Binary if t in m.time_index_bin else pyo.UnitInterval, initialize=previous_values["z_dis_ch_ev"])
+            self.model.con_exclusive_dis_and_ch_ev = pyo.Constraint(
+                self.model.time_index_p, rule=lambda m, t:
+                m.z_ch_ev[t] + m.z_dis_ch_ev[t] <= 1
+            )
+            self.model.con_ev_dch_limit_upper = pyo.Constraint(
+                self.model.time_index_p, rule=lambda m, t:
+                 1 / m.ch_eff_ev * (m.p_ev_use[t] + m.p_ev_sell[t]) <= m.z_dis_ch_ev[t] * m.max_ch_rate_ev * m.availability_ev[t]
+            )
 
-        self.model.con_ev_dch_limit_lower = pyo.Constraint(
-            self.model.time_index_p, rule=lambda m, t:
-             1 / m.ch_eff_ev * (m.p_ev_use[t] + m.p_ev_sell[t]) >= m.z_dis_ch_ev[t] * m.min_ch_rate_ev * m.availability_ev[t]
-        )
+            self.model.con_ev_dch_limit_lower = pyo.Constraint(
+                self.model.time_index_p, rule=lambda m, t:
+                 1 / m.ch_eff_ev * (m.p_ev_use[t] + m.p_ev_sell[t]) >= m.z_dis_ch_ev[t] * m.min_ch_rate_ev * m.availability_ev[t]
+            )
+            self.model.con_discharge_v2g_constraint_f = pyo.Constraint(
+                self.model.time_index_p, rule=lambda model, t:
+                model.soc_ev[t+1] >= ev_params.min_soc_kwh * model.z_dis_ch_ev[t] * model.availability_ev[t]
+            )
 
         self.model.con_ev_ch_limit_upper = pyo.Constraint(
             self.model.time_index_p, rule=lambda m, t:
@@ -138,11 +153,6 @@ class PortfolioOptimizationProblem:
         self.model.con_soc_ev_0_low = pyo.Constraint(
             self.model.time_index_p1, rule=lambda m, t:
             m.soc_ev[t] == ev_params.current_soc_kwh
-        )
-
-        self.model.con_discharge_v2g_constraint_f = pyo.Constraint(
-            self.model.time_index_p, rule=lambda model, t:
-            model.soc_ev[t+1] >= ev_params.min_soc_kwh * model.z_dis_ch_ev[t] * model.availability_ev[t]
         )
 
         self.model.con_soc_ev_max = pyo.Constraint(
@@ -172,16 +182,27 @@ class PortfolioOptimizationProblem:
 
         self.model.con_soc_ev_dep_low = pyo.Constraint(self.model.time_index_p, rule=departure_constraint_f_low)
 
-        def soc_update_charge(model, t):
+        def soc_update_charge_v2g(model, t):
             if (any(arr_ptu <= t <= dep_ptu + 1 for arr_ptu, dep_ptu in
                     zip(arrival_ptus, departure_ptus))) and t > 0:
-                # m.soc[t + 1] == m.soc[t] + (m.ch_eff * m.p_ch[t] - 1 / m.dis_ch_eff * (m.p_bat_use[t] + m.p_bat_sell[t])) * m.dt
                 return model.soc_ev[t] == model.soc_ev[t-1] + (model.ch_eff_ev * model.p_ev[t-1] - 1 / model.ch_eff_ev * (model.p_ev_use[t-1] + model.p_ev_sell[t-1])) * model.dt
             else:
                 return pyo.Constraint.Skip
 
-        self.model.con_soc_ev_update_ch = pyo.Constraint(self.model.time_index_soc, rule=soc_update_charge)
+        def soc_update_charge(model, t):
+            if (any(arr_ptu <= t <= dep_ptu + 1 for arr_ptu, dep_ptu in
+                    zip(arrival_ptus, departure_ptus))) and t > 0:
+                return model.soc_ev[t] == model.soc_ev[t-1] + (model.ch_eff_ev * model.p_ev[t-1]) * model.dt
+            else:
+                return pyo.Constraint.Skip
+
+        if ev_params.implements_v2g:
+            self.model.con_soc_ev_update_ch = pyo.Constraint(self.model.time_index_soc, rule=soc_update_charge_v2g)
+        else:
+            self.model.con_soc_ev_update_ch = pyo.Constraint(self.model.time_index_soc, rule=soc_update_charge)
+
         self.has_ev = True
+        self.has_ev_v2g = ev_params.implements_v2g
 
     def create_pv(self, potential_active_power: list):
         # Parameters
@@ -217,7 +238,7 @@ class PortfolioOptimizationProblem:
         self.model.p_ch = pyo.Var(self.model.time_index_p, within=pyo.NonNegativeReals, initialize=0)
         self.model.p_bat_use = pyo.Var(self.model.time_index_p, within=pyo.NonNegativeReals, initialize=0)
         self.model.p_bat_sell = pyo.Var(self.model.time_index_p, within=pyo.NonNegativeReals, initialize=0)
-        self.model.z_ch_batt = pyo.Var(self.model.time_index_p, within=pyo.Binary, initialize=0)
+        self.model.z_ch_batt = pyo.Var(self.model.time_index_p, domain=lambda m, t: pyo.Binary if t in m.time_index_bin else pyo.UnitInterval)
         self.model.soc = pyo.Var(self.model.time_index_soc, within=pyo.NonNegativeReals, initialize=self.model.init_soc)
 
         # When charging you lose depending on your charge efficiency
@@ -258,6 +279,20 @@ class PortfolioOptimizationProblem:
             if t < m.time_index_soc.last() else pyo.Constraint.Skip
         )
 
+    def _get_hw_profile_corrected(self, dhw_profile : list, hybrid_heat_pump_params : HybridHeatPumpParameters):
+        heat_capacity_water = Constants.HEAT_CAPACITY_WATER
+        dhw_heat_profile_kwh = np.array(dhw_profile) * heat_capacity_water * (hybrid_heat_pump_params.dhw_temp_set - hybrid_heat_pump_params.dhw_temp_tap)
+        max_gass_consumption_15_min = hybrid_heat_pump_params.gass_heater_thermal_power_kw / Constants.CALORIFIC_VALUE_GASS_KWH_M3 * 0.25
+        max_kwh_val = Constants.CALORIFIC_VALUE_GASS_KWH_M3 * max_gass_consumption_15_min * hybrid_heat_pump_params.gass_heater_efficiency
+        for i in range(len(dhw_heat_profile_kwh) - 1):
+            if dhw_heat_profile_kwh[i] > max_kwh_val:
+                rest_val = dhw_heat_profile_kwh[i] - max_kwh_val
+                dhw_heat_profile_kwh[i + 1] = dhw_heat_profile_kwh[i + 1] + rest_val
+                dhw_heat_profile_kwh[i] = max_kwh_val
+        if dhw_heat_profile_kwh[-1] > max_kwh_val:
+            dhw_heat_profile_kwh[-1] = max_kwh_val
+        return dhw_heat_profile_kwh
+
     def create_heat_pump(self,
                          heat_pump: esdl.HeatPump,
                          dhw_temperature: float,
@@ -294,7 +329,7 @@ class PortfolioOptimizationProblem:
         conductance_matrix_amb = np.array([[k_vent, k_floor], [k_cond, 0]])
 
         # Convert L/s for dhw profile to power using the heat capacity of water and the temperature difference
-        heat_capacity_water = 4183/1000
+        heat_capacity_water = Constants.HEAT_CAPACITY_WATER
         dhw_heat_profile = np.array(dhw_profile) * heat_capacity_water * (heat_pump_params.dhw_temp_set - heat_pump_params.dhw_temp_tap)
         dhw_heat_profile_dict = self.it2dict(dhw_heat_profile)
 
@@ -320,7 +355,7 @@ class PortfolioOptimizationProblem:
         self.model.C_buffer = pyo.Param(within=pyo.NonNegativeReals, initialize=heat_pump_params.buffer_capacitance_kwh)
         self.model.T_dhw_min = pyo.Param(within=pyo.NonNegativeReals, initialize=heat_pump_params.dhw_temp_min)
         self.model.T_dhw_max = pyo.Param(within=pyo.NonNegativeReals, initialize=heat_pump_params.dhw_temp_max)
-        self.model.T_dhw_hor = pyo.Param(within=pyo.NonNegativeReals, initialize=heat_pump_params.dhw_temp_hor - t_drop_hor)
+        self.model.T_dhw_hor = pyo.Param(within=pyo.NonNegativeReals, initialize=heat_pump_params.dhw_temp_hor)
         self.model.T_buffer_min = pyo.Param(within=pyo.NonNegativeReals, initialize=heat_pump_params.buffer_temp_min)
         self.model.T_buffer_max = pyo.Param(within=pyo.NonNegativeReals, initialize=heat_pump_params.buffer_temp_max)
         self.model.T_buffer_hor = pyo.Param(within=pyo.NonNegativeReals, initialize=heat_pump_params.buffer_temp_hor)
@@ -346,9 +381,9 @@ class PortfolioOptimizationProblem:
         self.model.Q_to_buffer = pyo.Var(self.model.time_index_p, within=pyo.NonNegativeReals, initialize=0)
         self.model.Q_to_house = pyo.Var(self.model.time_index_p, within=pyo.NonNegativeReals, initialize=0)
         self.model.p_hp = pyo.Var(self.model.time_index_p, within=pyo.NonNegativeReals, initialize=0)
-        self.model.z_on_sh = pyo.Var(self.model.time_index_p, within=pyo.Binary, initialize=0)
-        self.model.z_on_dhw = pyo.Var(self.model.time_index_p, within=pyo.Binary, initialize=0)
-        self.model.z_element_on = pyo.Var(self.model.time_index_p, within=pyo.Binary, initialize=0)
+        self.model.z_on_sh = pyo.Var(self.model.time_index_p, domain=lambda m, t: pyo.Binary if t in m.time_index_bin else pyo.UnitInterval)
+        self.model.z_on_dhw = pyo.Var(self.model.time_index_p, domain=lambda m, t: pyo.Binary if t in m.time_index_bin else pyo.UnitInterval)
+        self.model.z_element_on = pyo.Var(self.model.time_index_p, domain=lambda m, t: pyo.Binary if t in m.time_index_bin else pyo.UnitInterval)
 
         # Temperatures
         self.model.T_dhw = pyo.Var(self.model.time_index_soc, within=pyo.NonNegativeReals,
@@ -360,6 +395,7 @@ class PortfolioOptimizationProblem:
                                    initialize=self.model.T_out_0)
         self.model.slack_soc_max = pyo.Param(self.model.time_index_soc, within=pyo.NonNegativeReals, initialize=0)
         self.model.slack_soc_min = pyo.Param(self.model.time_index_soc, within=pyo.NonNegativeReals, initialize=0)
+        self.model.slack_temperature_dhw_buffer = pyo.Var(self.model.time_index_last, within=pyo.NonNegativeReals, initialize=0)
 
         # # Constraints
         self.model.con_hp_ch_min_dhw = pyo.Constraint(
@@ -435,7 +471,7 @@ class PortfolioOptimizationProblem:
         self.model.cnstr_T_out0 = pyo.Constraint(rule=lambda m: m.T_out[self.model.time_index_soc.first()] == m.T_out_0)
 
         # Final Conditions
-        self.model.con_dhw_temp_hor = pyo.Constraint(rule=lambda m: m.T_dhw[m.time_index_soc.last()] >= m.T_dhw_hor)
+        self.model.con_dhw_temp_hor = pyo.Constraint(self.model.time_index_last, rule=lambda m, t: m.T_dhw[t] >= m.T_dhw_hor - m.slack_temperature_dhw_buffer[t])
         self.model.con_buffer_temp_hor = pyo.Constraint(
             rule=lambda m: m.T_buffer[m.time_index_soc.last()] >= m.T_buffer_hor)
         self.model.con_house_temp_hor = pyo.Constraint(rule=lambda m: m.T_in[m.time_index_soc.last()] >= m.T_house_hor)
@@ -508,10 +544,9 @@ class PortfolioOptimizationProblem:
         building_params = self.esdl_entity_parser.get_building_parameters(hybrid_heat_pump.eContainer())
         hybrid_heat_pump_params = self.esdl_entity_parser.get_hybridheatpump_parameters(hybrid_heat_pump)
 
+        # dhw_profile is in L/s, convert to power using the heat capacity of water and the temperature difference
         capacitance_matrix = np.diag(np.array([building_params.C_in_kwh, building_params.C_out_kwh]))
-        heat_capacity_water = 4183/1000
-        dhw_heat_profile = np.array(dhw_profile) * heat_capacity_water * (hybrid_heat_pump_params.dhw_temp_set - hybrid_heat_pump_params.dhw_temp_tap)
-
+        dhw_heat_profile = self._get_hw_profile_corrected(dhw_profile, hybrid_heat_pump_params)
         dhw_heat_profile_dict = self.it2dict(dhw_heat_profile)
 
         # DHW
@@ -556,7 +591,7 @@ class PortfolioOptimizationProblem:
         self.model.Q_to_house = pyo.Var(self.model.time_index_p, within=pyo.NonNegativeReals, initialize=0)
         self.model.p_hhp = pyo.Var(self.model.time_index_p, within=pyo.NonNegativeReals, initialize=0)
         self.model.v_gass_m3 = pyo.Var(self.model.time_index_p, within=pyo.NonNegativeReals, initialize=0)
-        self.model.z_on = pyo.Var(self.model.time_index_p, within=pyo.Binary, initialize=0)
+        self.model.z_on = pyo.Var(self.model.time_index_p, domain=lambda m, t: pyo.Binary if t in m.time_index_bin else pyo.UnitInterval)
 
         # Temperatures
         self.model.T_buffer = pyo.Var(self.model.time_index_soc, within=pyo.NonNegativeReals, initialize=self.model.T_buffer_0)
@@ -645,7 +680,7 @@ class PortfolioOptimizationProblem:
         self.model.con_update_T_out = pyo.Constraint(self.model.time_index_p, rule=constraint_update_T_out)
 
         # definition pyo.Constraint
-        calorific_value_gass_kwh_m3 = 10
+        calorific_value_gass_kwh_m3 = Constants.CALORIFIC_VALUE_GASS_KWH_M3
         # define max gass consumption in 15 minutes
         # check gass consumption for hot water profile
         max_gass_consumption_15_min = hybrid_heat_pump_params.gass_heater_thermal_power_kw / calorific_value_gass_kwh_m3 * 0.25
@@ -668,17 +703,16 @@ class PortfolioOptimizationProblem:
         self.model.e_buy = pyo.Var(self.model.time_index_p, within=pyo.NonNegativeReals, initialize=0)
         # self.model.e_sell_no_ev = pyo.Var(self.model.time_index_p, within=pyo.NonNegativeReals, initialize=0)
         self.model.e_sell = pyo.Var(self.model.time_index_p, within=pyo.NonNegativeReals, initialize=0)
-        self.model.z_buy = pyo.Var(self.model.time_index_p, within=pyo.Binary, initialize=0)
+        self.model.z_buy = pyo.Var(self.model.time_index_p, domain=lambda m, t: pyo.Binary if t in m.time_index_bin else pyo.UnitInterval)
 
-        capacity = 17.0  # TODO: remove magic number
         self.model.con_energy_buy_ub = pyo.Constraint(
             self.model.time_index_p, rule=lambda m, t:
-            m.e_buy[t] <= m.z_buy[t] * capacity * m.dt
+            m.e_buy[t] <= m.z_buy[t] * self.connection_capacity * m.dt
         )
 
         self.model.con_energy_sell_ub = pyo.Constraint(
             self.model.time_index_p, rule=lambda m, t:
-            m.e_sell[t] <= (1 - m.z_buy[t]) * capacity * m.dt
+            m.e_sell[t] <= (1 - m.z_buy[t]) * self.connection_capacity * m.dt
         )
         
 
@@ -695,7 +729,7 @@ class PortfolioOptimizationProblem:
             if 'HybridHeatPump' in asset_portfolio:
                 e_buy += m.p_hhp[t] * m.dt
             if 'EVChargingStation' in asset_portfolio:
-                e_buy += (m.p_ev[t] - m.p_ev_use[t]) * m.dt
+                e_buy += (m.p_ev[t] - m.p_ev_use[t]) * m.dt if self.has_ev_v2g else m.p_ev[t] * m.dt
 
             return m.e_buy[t] == e_buy
 
@@ -707,7 +741,7 @@ class PortfolioOptimizationProblem:
                 e_sell += m.p_pv_sell[t] * m.dt
             if 'Battery' in asset_portfolio:
                 e_sell += m.p_bat_sell[t] * m.dt
-            if 'EVChargingStation' in asset_portfolio:
+            if 'EVChargingStation' in asset_portfolio and self.has_ev_v2g:
                 e_sell += m.p_ev_sell[t] * m.dt
             return m.e_sell[t] == e_sell
 
@@ -715,11 +749,11 @@ class PortfolioOptimizationProblem:
 
     def get_first_value_from_component(self, name: str):
         component = self.model.find_component(name)
-        return float(pyo.value(component[0]))
+        return float(pyo.value(component[0])) if component is not None else 0.0
 
     def get_value_from_component_at_time_index(self, name : str, index : int):
         component = self.model.find_component(name)
-        return float(pyo.value(component[index]))
+        return float(pyo.value(component[index])) if component is not None else 0.0
 
     def get_value_from_component_from_prev_solution_at_time_index(self, name : str, index : int):
         if self.prev_solution is None:
@@ -754,6 +788,8 @@ class PortfolioOptimizationProblem:
             # minimize slack variables to minimize constraint violation
             if self.has_heat_pump:
                 slack_costs = sum(1.0e3 * m.slack_soc_min[t] + 1.0e3 * m.slack_soc_max[t] for t in m.time_index_p)
+                if not self.has_hybrid_heat_pump:
+                    slack_costs += 1.0e3 * m.slack_temperature_dhw_buffer[ m.time_index_last.last()]
             else:
                 slack_costs = 0.0
                 
@@ -804,7 +840,7 @@ class PortfolioOptimizationProblem:
                 sell_prices_ev = sell_prices
 
         # Convert e_buy from J to kWh to match the price unit Eur/kWh
-        if self.has_ev:
+        if self.has_ev_v2g:
             self.model.e_sell_ev = pyo.Var(self.model.time_index_p, within=pyo.NonNegativeReals, initialize=0)
             self.model.con_e_ev_sell = pyo.Constraint(self.model.time_index_p, rule=lambda m, t: m.e_sell_ev[t] == m.p_ev_sell[t] * m.dt)
             self.model.sell_rev_def = pyo.Constraint(
