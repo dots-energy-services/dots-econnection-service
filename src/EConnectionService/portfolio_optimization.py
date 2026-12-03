@@ -283,11 +283,13 @@ class PortfolioOptimizationProblem:
         dhw_heat_profile_kwh = np.array(dhw_profile) * heat_capacity_water * (hybrid_heat_pump_params.dhw_temp_set - hybrid_heat_pump_params.dhw_temp_tap)
         max_gass_consumption_15_min = hybrid_heat_pump_params.gass_heater_thermal_power_kw / Constants.CALORIFIC_VALUE_GASS_KWH_M3 * 0.25
         max_kwh_val = Constants.CALORIFIC_VALUE_GASS_KWH_M3 * max_gass_consumption_15_min * hybrid_heat_pump_params.gass_heater_efficiency
-        for i in range(len(dhw_heat_profile_kwh)):
+        for i in range(len(dhw_heat_profile_kwh) - 1):
             if dhw_heat_profile_kwh[i] > max_kwh_val:
                 rest_val = dhw_heat_profile_kwh[i] - max_kwh_val
                 dhw_heat_profile_kwh[i + 1] = dhw_heat_profile_kwh[i + 1] + rest_val
                 dhw_heat_profile_kwh[i] = max_kwh_val
+        if dhw_heat_profile_kwh[-1] > max_kwh_val:
+            dhw_heat_profile_kwh[-1] = max_kwh_val
         return dhw_heat_profile_kwh
 
     def create_heat_pump(self,
