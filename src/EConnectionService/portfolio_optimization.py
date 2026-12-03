@@ -8,7 +8,8 @@ from pyomo.core.base.var import ScalarVar
 from pyomo.core.base.param import IndexedParam, ScalarParam
 from typing import Optional
 
-from EConnectionService.esdl_entity_parameter_parser import EVParameters, EsdlEntityParameterParser
+from EConnectionService.Constants import Constants
+from EConnectionService.esdl_entity_parameter_parser import EVParameters, EsdlEntityParameterParser, HybridHeatPumpParameters
 
 
 class PortfolioOptimizationProblem:
@@ -277,6 +278,18 @@ class PortfolioOptimizationProblem:
             if t < m.time_index_soc.last() else pyo.Constraint.Skip
         )
 
+    def _get_hw_profile_corrected(self, dhw_profile : list, hybrid_heat_pump_params : HybridHeatPumpParameters):
+        heat_capacity_water = Constants.HEAT_CAPACITY_WATER
+        dhw_heat_profile_kwh = np.array(dhw_profile) * heat_capacity_water * (hybrid_heat_pump_params.dhw_temp_set - hybrid_heat_pump_params.dhw_temp_tap)
+        max_gass_consumption_15_min = hybrid_heat_pump_params.gass_heater_thermal_power_kw / Constants.CALORIFIC_VALUE_GASS_KWH_M3 * 0.25
+        max_kwh_val = Constants.CALORIFIC_VALUE_GASS_KWH_M3 * max_gass_consumption_15_min * hybrid_heat_pump_params.gass_heater_efficiency
+        for i in range(len(dhw_heat_profile_kwh)):
+            if dhw_heat_profile_kwh[i] > max_kwh_val:
+                rest_val = dhw_heat_profile_kwh[i] - max_kwh_val
+                dhw_heat_profile_kwh[i + 1] = dhw_heat_profile_kwh[i + 1] + rest_val
+                dhw_heat_profile_kwh[i] = max_kwh_val
+        return dhw_heat_profile_kwh
+
     def create_heat_pump(self,
                          heat_pump: esdl.HeatPump,
                          dhw_temperature: float,
@@ -313,7 +326,7 @@ class PortfolioOptimizationProblem:
         conductance_matrix_amb = np.array([[k_vent, k_floor], [k_cond, 0]])
 
         # Convert L/s for dhw profile to power using the heat capacity of water and the temperature difference
-        heat_capacity_water = 4183/1000
+        heat_capacity_water = Constants.HEAT_CAPACITY_WATER
         dhw_heat_profile = np.array(dhw_profile) * heat_capacity_water * (heat_pump_params.dhw_temp_set - heat_pump_params.dhw_temp_tap)
         dhw_heat_profile_dict = self.it2dict(dhw_heat_profile)
 
@@ -527,10 +540,9 @@ class PortfolioOptimizationProblem:
         building_params = self.esdl_entity_parser.get_building_parameters(hybrid_heat_pump.eContainer())
         hybrid_heat_pump_params = self.esdl_entity_parser.get_hybridheatpump_parameters(hybrid_heat_pump)
 
+        # dhw_profile is in L/s, convert to power using the heat capacity of water and the temperature difference
         capacitance_matrix = np.diag(np.array([building_params.C_in_kwh, building_params.C_out_kwh]))
-        heat_capacity_water = 4183/1000
-        dhw_heat_profile = np.array(dhw_profile) * heat_capacity_water * (hybrid_heat_pump_params.dhw_temp_set - hybrid_heat_pump_params.dhw_temp_tap)
-
+        dhw_heat_profile = self._get_hw_profile_corrected(dhw_profile, hybrid_heat_pump_params)
         dhw_heat_profile_dict = self.it2dict(dhw_heat_profile)
 
         # DHW
@@ -664,7 +676,7 @@ class PortfolioOptimizationProblem:
         self.model.con_update_T_out = pyo.Constraint(self.model.time_index_p, rule=constraint_update_T_out)
 
         # definition pyo.Constraint
-        calorific_value_gass_kwh_m3 = 10
+        calorific_value_gass_kwh_m3 = Constants.CALORIFIC_VALUE_GASS_KWH_M3
         # define max gass consumption in 15 minutes
         # check gass consumption for hot water profile
         max_gass_consumption_15_min = hybrid_heat_pump_params.gass_heater_thermal_power_kw / calorific_value_gass_kwh_m3 * 0.25
@@ -689,15 +701,14 @@ class PortfolioOptimizationProblem:
         self.model.e_sell = pyo.Var(self.model.time_index_p, within=pyo.NonNegativeReals, initialize=0)
         self.model.z_buy = pyo.Var(self.model.time_index_p, domain=lambda m, t: pyo.Binary if t in m.time_index_bin else pyo.UnitInterval)
 
-        capacity = 17.0  # TODO: remove magic number
         self.model.con_energy_buy_ub = pyo.Constraint(
             self.model.time_index_p, rule=lambda m, t:
-            m.e_buy[t] <= m.z_buy[t] * capacity * m.dt
+            m.e_buy[t] <= m.z_buy[t] * self.connection_capacity * m.dt
         )
 
         self.model.con_energy_sell_ub = pyo.Constraint(
             self.model.time_index_p, rule=lambda m, t:
-            m.e_sell[t] <= (1 - m.z_buy[t]) * capacity * m.dt
+            m.e_sell[t] <= (1 - m.z_buy[t]) * self.connection_capacity * m.dt
         )
         
 
