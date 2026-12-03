@@ -38,6 +38,7 @@ class PortfolioOptimizationProblem:
         self.model.time_index_no_bin_soc = pyo.RangeSet(amount_of_binary_time_steps, time_params['n_steps'])
         self.model.dt = pyo.Param(initialize=time_params['dt'] / 3600)
         self.model.time_step_nr = pyo.Param(initialize=time_params['time_step_nr'])
+        self.model.time_index_last = pyo.RangeSet(time_params['n_steps'] - 1, time_params['n_steps'] - 1)
 
     def create_electricity_demand(self, active_power: list):
         # Parameters
@@ -354,7 +355,7 @@ class PortfolioOptimizationProblem:
         self.model.C_buffer = pyo.Param(within=pyo.NonNegativeReals, initialize=heat_pump_params.buffer_capacitance_kwh)
         self.model.T_dhw_min = pyo.Param(within=pyo.NonNegativeReals, initialize=heat_pump_params.dhw_temp_min)
         self.model.T_dhw_max = pyo.Param(within=pyo.NonNegativeReals, initialize=heat_pump_params.dhw_temp_max)
-        self.model.T_dhw_hor = pyo.Param(within=pyo.NonNegativeReals, initialize=heat_pump_params.dhw_temp_hor - t_drop_hor)
+        self.model.T_dhw_hor = pyo.Param(within=pyo.NonNegativeReals, initialize=heat_pump_params.dhw_temp_hor)
         self.model.T_buffer_min = pyo.Param(within=pyo.NonNegativeReals, initialize=heat_pump_params.buffer_temp_min)
         self.model.T_buffer_max = pyo.Param(within=pyo.NonNegativeReals, initialize=heat_pump_params.buffer_temp_max)
         self.model.T_buffer_hor = pyo.Param(within=pyo.NonNegativeReals, initialize=heat_pump_params.buffer_temp_hor)
@@ -394,6 +395,7 @@ class PortfolioOptimizationProblem:
                                    initialize=self.model.T_out_0)
         self.model.slack_soc_max = pyo.Param(self.model.time_index_soc, within=pyo.NonNegativeReals, initialize=0)
         self.model.slack_soc_min = pyo.Param(self.model.time_index_soc, within=pyo.NonNegativeReals, initialize=0)
+        self.model.slack_temperature_dhw_buffer = pyo.Var(self.model.time_index_last, within=pyo.NonNegativeReals, initialize=0)
 
         # # Constraints
         self.model.con_hp_ch_min_dhw = pyo.Constraint(
@@ -469,7 +471,7 @@ class PortfolioOptimizationProblem:
         self.model.cnstr_T_out0 = pyo.Constraint(rule=lambda m: m.T_out[self.model.time_index_soc.first()] == m.T_out_0)
 
         # Final Conditions
-        self.model.con_dhw_temp_hor = pyo.Constraint(rule=lambda m: m.T_dhw[m.time_index_soc.last()] >= m.T_dhw_hor)
+        self.model.con_dhw_temp_hor = pyo.Constraint(self.model.time_index_last, rule=lambda m, t: m.T_dhw[t] >= m.T_dhw_hor - m.slack_temperature_dhw_buffer[t])
         self.model.con_buffer_temp_hor = pyo.Constraint(
             rule=lambda m: m.T_buffer[m.time_index_soc.last()] >= m.T_buffer_hor)
         self.model.con_house_temp_hor = pyo.Constraint(rule=lambda m: m.T_in[m.time_index_soc.last()] >= m.T_house_hor)
@@ -786,6 +788,8 @@ class PortfolioOptimizationProblem:
             # minimize slack variables to minimize constraint violation
             if self.has_heat_pump:
                 slack_costs = sum(1.0e3 * m.slack_soc_min[t] + 1.0e3 * m.slack_soc_max[t] for t in m.time_index_p)
+                if not self.has_hybrid_heat_pump:
+                    slack_costs += 1.0e3 * m.slack_temperature_dhw_buffer[ m.time_index_last.last()]
             else:
                 slack_costs = 0.0
                 
