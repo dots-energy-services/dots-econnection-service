@@ -128,14 +128,14 @@ class EsdlEntityParameterParser:
                 qv10 = 0.3 + 3.7 * math.exp((1967 - building_data["buildingYear"]) / 16)  # Air leakage rate at 10 Pa [dm³/s/m²] adopted from the TNO space heating demand model (TNO 2022 P10336, Section 3.3). See README for details and references.
             qv1 = qv10 * (10 ** -0.7)   # Air leakage rate adopted from the TNO space heating demand model (TNO 2022 P10336, Section 3.3). See README for details and references.
 
-            uservolume = building_data["surfaceArea"] * (building_data["height"] / building_data["numberOfFloors"])
+            uservolume = building_data["floorArea"] * (building_data["height"] / building_data["numberOfFloors"])
             inner_thermal_mass_ratio = 0.22  # Fraction of total building heat capacity assigned to the inner thermal mass adopted from the TNO space heating demand model (TNO 2022 P10336, Section 3.3). See README for details and references.
             C_in = (0.0784 * uservolume + 1.97) * 1e6   # Inner thermal mass heat capacity [J/K] adopted from the TNO space heating demand model (TNO 2022 P10336, Section 3.3). See README for details and references.
             C_out = (C_in / inner_thermal_mass_ratio) * (1 - inner_thermal_mass_ratio) # Outer thermal mass heat capacity [J/K] adopted from the TNO space heating demand model (TNO 2022 P10336, Section 3.3). See README for details and references.
 
-            UA_vent = heatcapacity_air_J_per_m3 * (qv1 * 10 ** -3) * building_data["surfaceArea"]
-            UA_exch = U_occupants_appliances_W_per_m2 * building_data["surfaceArea"]
-            UA_floor = building_data["floorArea"] / building_data["rcFloor"]
+            UA_vent = heatcapacity_air_J_per_m3 * (qv1 * 10 ** -3) * building_data["floorArea"]
+            UA_exch = U_occupants_appliances_W_per_m2 * building_data["floorArea"]
+            UA_floor = building_data["surfaceArea"] / building_data["rcFloor"]
             UA_transm = (building_data["wallArea"] / building_data["rcWall"]) + (
                     (building_data["roofArea"]) / building_data["rcRoof"]) + (
                                 building_data["windowArea"] * building_data["uWindow"]) + (
