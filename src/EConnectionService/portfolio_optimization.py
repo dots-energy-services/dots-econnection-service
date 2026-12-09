@@ -532,6 +532,8 @@ class PortfolioOptimizationProblem:
         air_temperature_dict = self.it2dict(air_temperature)
         soil_temperature_dict = self.it2dict(soil_temperature)
         solar_irradiance_dict = self.it2dict(solar_irradiance)
+        # Constants
+        calorific_value_gass_kw_m3 = Constants.CALORIFIC_VALUE_GASS_KWH_M3 / self.model.dt  # kWh/m3 to kW/m3
 
         # Parameters
         # Weather
@@ -610,7 +612,7 @@ class PortfolioOptimizationProblem:
 
         self.model.con_hp_ch_max = pyo.Constraint(
             self.model.time_index_p, rule=lambda m, t:
-            m.Q_to_buffer[t] <= m.z_on[t] * m.Q_nom
+            m.Q_to_buffer[t] <= m.z_on[t] * m.Q_nom + (hybrid_heat_pump_params.gass_heater_efficiency * calorific_value_gass_kw_m3 * m.v_gass_m3[t] - m.Q_to_dhw_hhp[t])
         )
 
         self.model.con_buffer_temp_min = pyo.Constraint(
@@ -680,21 +682,21 @@ class PortfolioOptimizationProblem:
         self.model.con_update_T_out = pyo.Constraint(self.model.time_index_p, rule=constraint_update_T_out)
 
         # definition pyo.Constraint
-        calorific_value_gass_kwh_m3 = Constants.CALORIFIC_VALUE_GASS_KWH_M3
+        
         # define max gass consumption in 15 minutes
         # check gass consumption for hot water profile
-        max_gass_consumption_15_min = hybrid_heat_pump_params.gass_heater_thermal_power_kw / calorific_value_gass_kwh_m3 * 0.25
+        max_gass_consumption_15_min = hybrid_heat_pump_params.gass_heater_thermal_power_kw / calorific_value_gass_kw_m3
         self.model.con_gass_limit = pyo.Constraint(
             self.model.time_index_p, rule=lambda m, t:
             m.v_gass_m3[t] <= max_gass_consumption_15_min
         )
         self.model.con_gass_hw = pyo.Constraint(
             self.model.time_index_p, rule=lambda m, t:
-            calorific_value_gass_kwh_m3 * m.v_gass_m3[t] * hybrid_heat_pump_params.gass_heater_efficiency >= m.Q_to_dhw_hhp[t]
+            calorific_value_gass_kw_m3 * m.v_gass_m3[t] * hybrid_heat_pump_params.gass_heater_efficiency >= m.Q_to_dhw_hhp[t]
         )
         self.model.con_P = pyo.Constraint(
             self.model.time_index_p, rule=lambda m, t:
-            m.Q_to_buffer[t] == m.p_hhp[t] * m.cop[t] + (hybrid_heat_pump_params.gass_heater_efficiency * calorific_value_gass_kwh_m3 * m.v_gass_m3[t] - m.Q_to_dhw_hhp[t])
+            m.Q_to_buffer[t] == m.p_hhp[t] * m.cop[t] + (hybrid_heat_pump_params.gass_heater_efficiency * calorific_value_gass_kw_m3 * m.v_gass_m3[t] - m.Q_to_dhw_hhp[t])
         )
         self.has_heat_pump = True
         self.has_hybrid_heat_pump = True
@@ -858,6 +860,7 @@ class PortfolioOptimizationProblem:
                          energy_contract: str,
                          dynamic_flat_price: float,
                          static_price: float,
+                         gass_price : float,
                          da_prices: list):
         """
         Create costs for buying energy
@@ -873,7 +876,7 @@ class PortfolioOptimizationProblem:
         else:
             buy_prices = len(self.model.time_index_p) * [static_price]
 
-        gass_prices = len(self.model.time_index_p) * [1.0] # TODO: make dependent on scenario
+        gass_prices = len(self.model.time_index_p) * [gass_price]
         if self.has_hybrid_heat_pump:
             self.model.buy_costs_def = pyo.Constraint(
                 self.model.time_index_p, rule=lambda m, t:
