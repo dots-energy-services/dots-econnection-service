@@ -336,8 +336,6 @@ class PortfolioOptimizationProblem:
         # energy_to_buffer = (heat_in - heat_out) * time_step
         # temperature += energy_to_buffer/self.capacitance
 
-        q_water_hor = dhw_heat_profile_dict[len(self.model.time_index_p) - 1] * self.model.dt
-        t_drop_hor = q_water_hor / heat_pump_params.buffer_capacitance_kwh
         # Parameters
         # DHW
         self.model.Q_to_dhw = pyo.Param(self.model.time_index_p, within=pyo.NonNegativeReals, initialize=dhw_heat_profile_dict)
@@ -366,8 +364,10 @@ class PortfolioOptimizationProblem:
         self.model.COP_element = pyo.Param(within=pyo.NonNegativeReals, initialize=heat_pump_params.cop_element)
 
         # Take simplified approach to cops
-        self.model.COP_sh = pyo.Param(initialize=4.0, within=pyo.NonNegativeReals)  # [-]
-        self.model.COP_dhw = pyo.Param(initialize=2.5, within=pyo.NonNegativeReals)  # [-]
+        cops_sh = [self.calculate_cop(heat_pump_params.buffer_temp_set, T_air) for T_air in air_temperature]
+        cops_dhw = [self.calculate_cop(heat_pump_params.dhw_temp_set, T_air) for T_air in air_temperature]
+        self.model.COP_sh = pyo.Param(self.model.time_index_soc, within=pyo.NonNegativeReals, initialize=self.it2dict(cops_sh))
+        self.model.COP_dhw = pyo.Param(self.model.time_index_soc, within=pyo.NonNegativeReals, initialize=self.it2dict(cops_dhw))
 
         # initial values from input
         self.model.T_in_0 = pyo.Param(initialize=house_temperatures[0])
@@ -515,7 +515,7 @@ class PortfolioOptimizationProblem:
         # definition pyo.Constraint
         self.model.con_P = pyo.Constraint(
             self.model.time_index_p, rule=lambda m, t:
-            m.Q_to_buffer[t] / m.COP_sh + m.Q_to_dhw_tank[t] / m.COP_dhw + m.z_element_on[
+            m.Q_to_buffer[t] / m.COP_sh[t] + m.Q_to_dhw_tank[t] / m.COP_dhw[t] + m.z_element_on[
                 t] * m.Q_element / m.COP_element == m.p_hp[t]
         )
         self.has_heat_pump = True

@@ -257,7 +257,7 @@ class EsdlEntityParameterParser:
                 dhw_temp_0=dhw_temp_set,
                 dhw_temp_hor=dhw_temp_set,
                 dhw_temp_tap=dhw_temp_tap,
-                cop_element=hp.COP,
+                cop_element=1.0,
                 house_temp_set=house_temp_min,
                 house_temp_min=house_temp_min,
                 house_temp_max=house_temp_max,
