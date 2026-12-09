@@ -223,6 +223,7 @@ class TestEmsOptimization(EmsTest):
         service = self.init_e_connection_service(energy_system)
 
         params = self.get_default_set_params()
+        params['potential_active_power'] = [0.0 for _ in range(48)]
         esdl_id_to_test = "5c19dcff-b004-4644-99b9-f42d15a34f3a"
         ret_val = service.calculate_dispatch(params, datetime(2024,1,14, 0, 15, 0), TimeStepInformation(1,96), esdl_id_to_test, energy_system)
 
