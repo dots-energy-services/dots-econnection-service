@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
 from datetime import datetime, timedelta
+from decimal import Decimal
+from email.policy import default
 import re
 import highspy
 import helics as h
@@ -195,6 +197,7 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
                     self.set_energy_contract_data(esdl_id)
 
         self.set_tariff_data(energy_system)
+        self.gass_price = self.get_gass_price(energy_system)
 
     def get_correct_scalar(self, param_key : str, scalars : dict):
         for key, value in scalars.items():
@@ -219,6 +222,16 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
                 ret_val[key] = value * self.get_correct_scalar(key, scalars)
         return ret_val
 
+    def get_gass_price(self, energy_system: esdl.EnergySystem, default = 1.0) -> float:
+        for service in energy_system.services.service:
+            if isinstance(service, esdl.EnergyMarket):
+                if "gass price" in service.description.lower():
+                    match = re.search(r"[-+]?(?:\d+\.\d+|\.\d+|\d+)", service.description)
+                    if match:
+                        value = float(match.group())
+                        return value
+        return default
+
     def get_asset_portfolio_from_econnection(self, econnection: esdl.EConnection) -> dict:
         """
         Get the esdl objects and their phases in the house of the econnection
@@ -241,7 +254,7 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
                     else:
                         asset_portfolio[asset_name] = {'esdl_object': asset, 'phases': self.get_phases_from_asset(asset)}
                         if asset_name == "HybridHeatPump":
-                            self._store_dhw_profile_in_chache(asset)
+                            self._store_dhw_profile_in_cache(asset)
                 if isinstance(asset, ElectricityNetwork):
                     for port in asset.port:
                         if isinstance(port, OutPort):
@@ -255,14 +268,14 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
             for asset in building.asset:
                 if isinstance(asset, WaterBuffer):
                     if "hw_buffer" in asset.name:
-                        self._store_dhw_profile_in_chache(asset)
+                        self._store_dhw_profile_in_cache(asset)
 
         if e_demand is not None:
             asset_portfolio[type(e_demand).__name__] = {'esdl_object': e_demand, 'phases': e_demand_phases}
 
         return asset_portfolio
 
-    def _store_dhw_profile_in_chache(self, asset):
+    def _store_dhw_profile_in_cache(self, asset):
         dhw_demand = self.get_hot_water_demand_profile(asset)
         if dhw_demand is not None:
             dhw_profile = dhw_demand.port[1].profile[0]
@@ -448,7 +461,8 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
         problem.create_energy_balance(asset_portfolio)
         problem.create_buy_costs(self.energy_contracts[esdl_id],
                                  self.dynamic_flat_prices.get(esdl_id),  # possibly None
-                                 self.static_prices.get(esdl_id),  # possibly None
+                                 self.static_prices.get(esdl_id), 
+                                 self.gass_price,
                                  da_slice_eur_kwh)
 
         problem.create_sell_revenues(self.energy_contracts[esdl_id],
@@ -596,6 +610,8 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
             ret_val["heat_power_to_buffer"] = problem.get_first_value_from_component('Q_to_buffer') * 1000
             ret_val["heat_power_to_dhw"] = problem.get_model_parameter_value('Q_to_dhw') * 1000
             ret_val["heat_power_to_house"] = problem.get_first_value_from_component('Q_to_house') * 1000
+            self.influx_connector.set_time_step_data_point(esdl_id, 'heat_power_to_dhw', simulation_time, ret_val["heat_power_to_dhw"])
+            self.influx_connector.set_time_step_data_point(esdl_id, 'heat_power_to_house', simulation_time, ret_val["heat_power_to_house"])
             self.influx_connector.set_time_step_data_point(esdl_id, 'active_dispatch_hp', simulation_time, p_hp_w)
 
             p, q = self.get_p_q_3ph_from_asset(asset_portfolio, 'HeatPump', p_hp_w)
