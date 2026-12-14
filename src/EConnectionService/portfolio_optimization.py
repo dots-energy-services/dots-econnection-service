@@ -381,6 +381,8 @@ class PortfolioOptimizationProblem:
         self.model.Q_to_buffer = pyo.Var(self.model.time_index_p, within=pyo.NonNegativeReals, initialize=0)
         self.model.Q_to_house = pyo.Var(self.model.time_index_p, within=pyo.NonNegativeReals, initialize=0)
         self.model.p_hp = pyo.Var(self.model.time_index_p, within=pyo.NonNegativeReals, initialize=0)
+        self.model.z_on_sh = pyo.Var(self.model.time_index_p, domain=lambda m, t: pyo.Binary if t in m.time_index_bin else pyo.UnitInterval, initialize=0)
+        self.model.z_on_dhw = pyo.Var(self.model.time_index_p, domain=lambda m, t: pyo.Binary if t in m.time_index_bin else pyo.UnitInterval, initialize=0)
         self.model.z_element_on = pyo.Var(self.model.time_index_p, domain=lambda m, t: pyo.Binary if t in m.time_index_bin else pyo.UnitInterval)
 
         # Temperatures
@@ -398,12 +400,12 @@ class PortfolioOptimizationProblem:
         # # Constraints
         self.model.con_hp_ch_min_dhw = pyo.Constraint(
             self.model.time_index_p, rule=lambda m, t:
-            m.Q_to_dhw_tank[t] >= m.min_rel_heat * m.Q_nom
+            m.Q_to_dhw_tank[t] >= m.min_rel_heat * m.Q_nom * m.z_on_dhw[t]
         )
 
         self.model.con_hp_ch_min_dhw = pyo.Constraint(
             self.model.time_index_p, rule=lambda m, t:
-            m.Q_to_buffer[t] >= m.min_rel_heat * m.Q_nom
+            m.Q_to_buffer[t] >= m.min_rel_heat * m.Q_nom * m.z_on_sh[t]
         )
 
         self.model.con_hp_ch_max = pyo.Constraint(
