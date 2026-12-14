@@ -456,19 +456,22 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
 
         # Create energy balance constraints, grid tariff constraints and the objective function
         da_slice = get_single_param_with_name(param_dict, 'day_ahead_prices')
-        da_slice_eur_kwh = [0.001 * price for price in da_slice]
+        da_slice_rounded = [round(val, 2) for val in da_slice]
+        da_slice_eur_mwh_buy = self.add_price_increase_to_equal_prices(da_slice_rounded)
+        da_slice_eur_kwh_sell = [0.001 * price for price in da_slice_rounded]
+        da_slice_eur_kwh_buy = [0.001 * price for price in da_slice_eur_mwh_buy]
 
         problem.create_energy_balance(asset_portfolio)
         problem.create_buy_costs(self.energy_contracts[esdl_id],
                                  self.dynamic_flat_prices.get(esdl_id),  # possibly None
                                  self.static_prices.get(esdl_id), 
                                  self.gass_price,
-                                 da_slice_eur_kwh)
+                                 da_slice_eur_kwh_buy)
 
         problem.create_sell_revenues(self.energy_contracts[esdl_id],
                                      self.dynamic_flat_prices.get(esdl_id),  # possibly None
                                      self.static_prices.get(esdl_id),  # possibly None
-                                     da_slice_eur_kwh,
+                                     da_slice_eur_kwh_sell,
                                      self.is_feed_in_tariff,
                                      self.feed_in_price)  # possibly None
 
@@ -496,6 +499,20 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
         problem.create_objective_function(is_grid_tariff)
 
         return problem
+
+    def add_price_increase_to_equal_prices(self, da_slice_eur_mwh : list[float]):
+        i = 0
+        while i < len(da_slice_eur_mwh) - 1:
+            if da_slice_eur_mwh[i] == da_slice_eur_mwh[i + 1]:
+                j = i + 1
+                while j < len(da_slice_eur_mwh) and da_slice_eur_mwh[i] == da_slice_eur_mwh[j]:
+                    j += 1
+                for mul, j_p in enumerate(range(i+1, j)):
+                    da_slice_eur_mwh[j_p] = da_slice_eur_mwh[j_p] + 0.1 * (mul + 1)
+                i = j
+            else:
+                i += 1
+        return da_slice_eur_mwh
 
     def _get_hot_water_demand_slice(self, simulation_time, heat_pump : HybridHeatPump | HeatPump, esdl_id : EsdlId):
         profile = self.hw_heating_demand_profiles.get(heat_pump.id, None)

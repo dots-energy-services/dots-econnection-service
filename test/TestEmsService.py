@@ -85,6 +85,20 @@ class TestEmsHelperFunctions(EmsTest):
                 expected_weight_vals = test_examples[i][1]
                 self.assertListEqual(weight_vals, expected_weight_vals)
 
+    def test_given_da_price_curve_contains_equal_values_a_small_incline_is_used(self):
+        test_examples = [
+            # input                                expected output
+            ([1 for i in range(12)],                [1 + i * 0.1 for i in range(12)]),
+            ([1] * 4 + [2] * 4 + [3] * 4 + [4] * 4, [1 + i * 0.1 for i in range(4)] + [2 + i * 0.1 for i in range(4)] + [3 + i * 0.1 for i in range(4)] + [4 + i * 0.1 for i in range(4)])
+        ]
+        for i in range(0, len(test_examples)):
+            with self.subTest(i=i, params = test_examples[i]):
+                energy_system = self.load_esdl_file(str(Path(__file__).parent / 'test-peak-tariff.esdl'))
+                service = self.init_e_connection_service(energy_system)
+                ret_val = service.add_price_increase_to_equal_prices(test_examples[i][0])
+                self.assertListEqual(ret_val, test_examples[i][1])
+
+
 class TestEmsOptimization(EmsTest):
 
     def test_different_tariff_instruments(self):
@@ -329,7 +343,6 @@ class TestEmsOptimization(EmsTest):
                     edemand_param['day_ahead_prices'] = [1.23 for _ in range(time_steps_to_charge_remaining)] + [800.0 for _ in range(48 - time_steps_to_charge_remaining)]
                     date_time = start_date_time + timedelta(seconds=i*900)
                     time_step = TimeStepInformation(i,96)
-                    # TODO: fix testcase logic seems to work
                     ret_val = service.calculate_dispatch(edemand_param, date_time, time_step, esdl_id_to_test, energy_system)
                     time_step_2 = TimeStepInformation(i + 1,96)
                     ev_params = service.esdl_entity_parser.get_ev_parameters(ev_charging_station, date_time, SIMULATION_DURATION_IN_SECONDS, 900, time_step_2)

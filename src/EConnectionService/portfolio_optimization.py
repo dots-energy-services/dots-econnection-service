@@ -862,7 +862,7 @@ class PortfolioOptimizationProblem:
         self.model.buy_costs = pyo.Var(self.model.time_index_p, within=pyo.Reals, initialize=0)
         # Determine costs from buying energy
         if energy_contract == 'dynamic_contract':
-            buy_prices = [price + dynamic_flat_price for price in da_prices]
+            buy_prices = [round(price + dynamic_flat_price, 4) for price in da_prices]
         else:
             buy_prices = len(self.model.time_index_p) * [static_price]
 
