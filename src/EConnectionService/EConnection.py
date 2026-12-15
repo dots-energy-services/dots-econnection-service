@@ -484,19 +484,16 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
                                             self.static_bw_powers[esdl_id])
 
         if congestion_signal_kw > 0 and self.congestion_management_active:
-            is_grid_tariff = True
             LOGGER.debug(f"setting congestion signal: {congestion_signal_kw} kW")
             problem.create_static_bw_tariff_1_time_step(congestion_signal_kw)
         if self.is_variable_tariff:
-            is_grid_tariff = True
             variable_peak_tariff_vals = self.get_variable_tariffs_in_quarterly_values(simulation_time, simulation_time + timedelta(seconds=self.optimization_horizon * self.ems_time_step_seconds), self.ems_time_step_seconds)
             problem.create_variable_tariff(variable_peak_tariff_vals, self.variable_tariff_rate)
         if self.is_variable_peak_tariff:
-            is_grid_tariff = True
             problem.create_variable_peak_tariff(self.variable_peak_tariff[time_step_nr - 1:time_step_nr - 1 + self.optimization_horizon],
                                                 self.peak_costs[esdl_id])
 
-        problem.create_objective_function(is_grid_tariff)
+        problem.create_objective_function()
 
         return problem
 

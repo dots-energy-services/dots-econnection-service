@@ -27,6 +27,8 @@ class PortfolioOptimizationProblem:
         self.has_hybrid_heat_pump = False
         self.has_ev = False
         self.has_ev_v2g = False
+        self.tax_rate = 0.21
+        self._create_initial_grid_costs()
 
     def create_time(self, time_params: dict):
         amount_of_binary_time_steps = 6
@@ -775,7 +777,7 @@ class PortfolioOptimizationProblem:
         component = self.model.find_component(name)
         return float(pyo.value(component))
 
-    def create_objective_function(self, is_grid_tariff: bool):
+    def create_objective_function(self):
         def total_costs(m):
             # minimize slack variables to minimize constraint violation
             if self.has_heat_pump:
@@ -785,9 +787,7 @@ class PortfolioOptimizationProblem:
             else:
                 slack_costs = 0.0
                 
-            costs = m.total_buy_costs - m.total_sell_rev + slack_costs
-            if is_grid_tariff:
-                costs += m.grid_costs
+            costs = m.total_buy_costs - m.total_sell_rev + slack_costs + m.grid_costs + self.tax_rate * m.grid_costs
 
             return costs
 
@@ -837,7 +837,7 @@ class PortfolioOptimizationProblem:
             self.model.con_e_ev_sell = pyo.Constraint(self.model.time_index_p, rule=lambda m, t: m.e_sell_ev[t] == m.p_ev_sell[t] * m.dt)
             self.model.sell_rev_def = pyo.Constraint(
                 self.model.time_index_p, rule=lambda m, t:
-                m.sell_rev[t] == sell_prices[t] * (m.e_sell[t] - m.e_sell_ev[t]) + sell_prices_ev[t] * m.e_sell_ev[t]
+                m.sell_rev[t] == sell_prices[t] * (m.e_sell[t] - m.e_sell_ev[t]) + sell_prices_ev[t] * m.e_sell_ev[t] + self.tax_rate * sell_prices_ev[t] * m.e_sell_ev[t]
             )
         else:
             self.model.sell_rev_def = pyo.Constraint(
@@ -866,15 +866,18 @@ class PortfolioOptimizationProblem:
         else:
             buy_prices = len(self.model.time_index_p) * [static_price]
 
+
         gass_prices = len(self.model.time_index_p) * [gass_price]
         if self.has_hybrid_heat_pump:
             self.model.buy_costs_def = pyo.Constraint(
                 self.model.time_index_p, rule=lambda m, t:
-                m.buy_costs[t] == m.v_gass_m3[t] * gass_prices[t] + buy_prices[t] * m.e_buy[t])
+                m.buy_costs[t] == m.v_gass_m3[t] * gass_prices[t] + buy_prices[t] * m.e_buy[t] + 
+                    (self.tax_rate * buy_prices[t] * m.e_buy[t])
+            )
         else:
             self.model.buy_costs_def = pyo.Constraint(
                             self.model.time_index_p, rule=lambda m, t:
-                            m.buy_costs[t] == buy_prices[t] * m.e_buy[t])
+                            m.buy_costs[t] == buy_prices[t] * m.e_buy[t] + (self.tax_rate * buy_prices[t] * m.e_buy[t]))
 
         self.model.total_buy_costs_def = pyo.Constraint(
             rule=lambda m: m.total_buy_costs == sum(m.buy_costs[t] for t in m.time_index_p))
