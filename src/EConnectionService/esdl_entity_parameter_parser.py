@@ -285,14 +285,14 @@ class EsdlEntityParameterParser:
                 profile_elem_arr = next((elem for elem in datetime_profile.element if current_datetime <= elem.from_ < current_datetime + timedelta(seconds=time_step_in_seconds) and elem.from_ >= simulation_start_time and elem.to <= end_date_time), None)
                 profile_elem_dep = next((elem for elem in datetime_profile.element if current_datetime <= elem.to < current_datetime + timedelta(seconds=time_step_in_seconds) and elem.to <= end_date_time and elem.from_ >= simulation_start_time), None)
                 if profile_elem_arr is not None:
-                    arrival_ptus[ptu] = 0.8 * ev_d['capacity_kwh'] - profile_elem_arr.value
+                    arrival_ptus[ptu] = 0.8 * ev_d['capacity_kwh'] - profile_elem_arr.value * ev_d['efficiency']
                 if profile_elem_dep is not None and len(departure_ptus) == len(arrival_ptus) - 1:
                     last_key = next(reversed(arrival_ptus), None)
                     arrival_date = simulation_start_time + timedelta(seconds = last_key * time_step_in_seconds)
                     departure_date = current_datetime + timedelta(seconds=time_step_in_seconds)
                     time_delta_dep_arr = departure_date - arrival_date
                     max_to_charge_in_time = (ev.power * 0.001 * 1/3600) * time_delta_dep_arr.seconds * ev_d['efficiency']
-                    if max_to_charge_in_time > profile_elem_dep.value:
+                    if max_to_charge_in_time > profile_elem_dep.value * ev_d['efficiency']:
                         departure_ptus[ptu] = min_dep_soc_kwh
                     else:
                         arrival_ptus.pop(last_key)
