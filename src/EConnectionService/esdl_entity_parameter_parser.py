@@ -69,6 +69,7 @@ class EVParameters:
     min_soc_kwh : float
     min_power_kw : float
     min_dep_soc_kwh : float
+    implements_v2g : bool
 
 @dataclass
 class BatteryParameters:
@@ -127,14 +128,14 @@ class EsdlEntityParameterParser:
                 qv10 = 0.3 + 3.7 * math.exp((1967 - building_data["buildingYear"]) / 16)  # Air leakage rate at 10 Pa [dm³/s/m²] adopted from the TNO space heating demand model (TNO 2022 P10336, Section 3.3). See README for details and references.
             qv1 = qv10 * (10 ** -0.7)   # Air leakage rate adopted from the TNO space heating demand model (TNO 2022 P10336, Section 3.3). See README for details and references.
 
-            uservolume = building_data["surfaceArea"] * (building_data["height"] / building_data["numberOfFloors"])
+            uservolume = building_data["floorArea"] * (building_data["height"] / building_data["numberOfFloors"])
             inner_thermal_mass_ratio = 0.22  # Fraction of total building heat capacity assigned to the inner thermal mass adopted from the TNO space heating demand model (TNO 2022 P10336, Section 3.3). See README for details and references.
             C_in = (0.0784 * uservolume + 1.97) * 1e6   # Inner thermal mass heat capacity [J/K] adopted from the TNO space heating demand model (TNO 2022 P10336, Section 3.3). See README for details and references.
             C_out = (C_in / inner_thermal_mass_ratio) * (1 - inner_thermal_mass_ratio) # Outer thermal mass heat capacity [J/K] adopted from the TNO space heating demand model (TNO 2022 P10336, Section 3.3). See README for details and references.
 
-            UA_vent = heatcapacity_air_J_per_m3 * (qv1 * 10 ** -3) * building_data["surfaceArea"]
-            UA_exch = U_occupants_appliances_W_per_m2 * building_data["surfaceArea"]
-            UA_floor = building_data["floorArea"] / building_data["rcFloor"]
+            UA_vent = heatcapacity_air_J_per_m3 * (qv1 * 10 ** -3) * building_data["floorArea"]
+            UA_exch = U_occupants_appliances_W_per_m2 * building_data["floorArea"]
+            UA_floor = building_data["surfaceArea"] / building_data["rcFloor"]
             UA_transm = (building_data["wallArea"] / building_data["rcWall"]) + (
                     (building_data["roofArea"]) / building_data["rcRoof"]) + (
                                 building_data["windowArea"] * building_data["uWindow"]) + (
@@ -256,7 +257,7 @@ class EsdlEntityParameterParser:
                 dhw_temp_0=dhw_temp_set,
                 dhw_temp_hor=dhw_temp_set,
                 dhw_temp_tap=dhw_temp_tap,
-                cop_element=hp.COP,
+                cop_element=1.0,
                 house_temp_set=house_temp_min,
                 house_temp_min=house_temp_min,
                 house_temp_max=house_temp_max,
@@ -277,21 +278,21 @@ class EsdlEntityParameterParser:
             departure_ptus = {}
             current_datetime = simulation_start_time
             end_date_time = simulation_start_time + timedelta(seconds = simulation_duration_in_seconds)
-            ev_d = json.loads(ev.description)
+            ev_d : dict = json.loads(ev.description)
             ptu = 1
             min_dep_soc_kwh = 0.8 * ev_d['capacity_kwh']
             while current_datetime <= end_date_time:
                 profile_elem_arr = next((elem for elem in datetime_profile.element if current_datetime <= elem.from_ < current_datetime + timedelta(seconds=time_step_in_seconds) and elem.from_ >= simulation_start_time and elem.to <= end_date_time), None)
                 profile_elem_dep = next((elem for elem in datetime_profile.element if current_datetime <= elem.to < current_datetime + timedelta(seconds=time_step_in_seconds) and elem.to <= end_date_time and elem.from_ >= simulation_start_time), None)
                 if profile_elem_arr is not None:
-                    arrival_ptus[ptu] = 0.8 * ev_d['capacity_kwh'] - profile_elem_arr.value
+                    arrival_ptus[ptu] = 0.8 * ev_d['capacity_kwh'] - profile_elem_arr.value * ev_d['efficiency']
                 if profile_elem_dep is not None and len(departure_ptus) == len(arrival_ptus) - 1:
                     last_key = next(reversed(arrival_ptus), None)
                     arrival_date = simulation_start_time + timedelta(seconds = last_key * time_step_in_seconds)
                     departure_date = current_datetime + timedelta(seconds=time_step_in_seconds)
                     time_delta_dep_arr = departure_date - arrival_date
                     max_to_charge_in_time = (ev.power * 0.001 * 1/3600) * time_delta_dep_arr.seconds * ev_d['efficiency']
-                    if max_to_charge_in_time > profile_elem_dep.value:
+                    if max_to_charge_in_time > profile_elem_dep.value * ev_d['efficiency']:
                         departure_ptus[ptu] = min_dep_soc_kwh
                     else:
                         arrival_ptus.pop(last_key)
@@ -307,6 +308,7 @@ class EsdlEntityParameterParser:
                 max_power_kw=ev.power * 0.001,
                 efficiency = ev_d['efficiency'],
                 current_soc_kwh=0,
+                implements_v2g=ev_d.get('implements_v2g', False),
                 min_soc_kwh=ev_d['min_soc_percentage_v2g'] * ev_d['capacity_kwh'],
                 min_power_kw=ev_d['min_charge_rate_kw'],
                 min_dep_soc_kwh=min_dep_soc_kwh
