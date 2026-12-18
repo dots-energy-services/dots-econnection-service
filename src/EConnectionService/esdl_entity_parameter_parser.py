@@ -77,7 +77,8 @@ class BatteryParameters:
     discharge_efficiency : float
     max_charge_rate_kw : float
     max_discharge_rate_kw : float
-    capacity_kw : float
+    capacity_kwh : float
+    current_soc_kwh : float
 
 class EsdlEntityParameterParser:
 
@@ -348,9 +349,13 @@ class EsdlEntityParameterParser:
                 discharge_efficiency=battery.dischargeEfficiency,
                 max_charge_rate_kw=battery.maxChargeRate * 0.001,
                 max_discharge_rate_kw=battery.maxDischargeRate * 0.001,
-                capacity_kw=battery.capacity / 3.6e6
+                capacity_kwh=battery.capacity / 3.6e6,
+                current_soc_kwh = (battery.fillLevel/100 * battery.capacity)/3.6e6
             )
         return self._battery_cache[key]
+
+    def set_battery_soc(self, battery: esdl.Battery, soc_bat : float):
+        self._battery_cache[battery.id].current_soc_kwh = soc_bat
     
     def get_capacity_from_econnection(self, econnection: esdl.EConnection) -> float:
         key = econnection.id
