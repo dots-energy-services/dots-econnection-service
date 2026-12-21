@@ -1,21 +1,14 @@
 from dataclasses import dataclass
-from datetime import datetime, timedelta
-import math
+from datetime import datetime
 from pathlib import Path
-import random
 from typing import List
 import unittest
 
-import esdl
-from EConnectionService.EConnection import CalculationServiceEConnection
-from dots_infrastructure.DataClasses import SimulaitonDataPoint, SimulatorConfiguration, TimeStepInformation
+from dots_infrastructure.DataClasses import SimulatorConfiguration, TimeStepInformation
 from dots_infrastructure.test_infra.InfluxDBMock import InfluxDBMock
 import helics as h
-from esdl.esdl_handler import EnergySystemHandler
 
-from dots_infrastructure import CalculationServiceHelperFunctions
-
-from test.TestEmsService import EmsTest
+from TestEmsService import EmsTest
 
 
 BROKER_TEST_PORT = 23404
@@ -37,7 +30,109 @@ class TestEmsWithoutOptimization(EmsTest):
 
 
     def test_without_ems(self):
-        energy_system = self.load_esdl_file(str(Path(__file__).parent /'test-without-ems.esdl'))
+        energy_system = self.load_esdl_file(str(Path(__file__).parent / 'without_ems' / 'test-without-ems.esdl'))
+        service = self.init_e_connection_service(energy_system)
+
+        edemand_param = self.get_default_set_params()
+
+        esdl_id_to_test = "1412f71f-a9d2-4c66-a834-385cf91c3767"
+        ret_val = service.calculate_dispatch(
+            edemand_param,
+            datetime(2024, 1, 14, 0, 15, 0),
+            TimeStepInformation(1, 96),
+            esdl_id_to_test,
+            energy_system,
+        )
+
+        expected_outputs = {
+            "aggregated_active_power": [1050, -308, -308],
+            "aggregated_reactive_power": [174, -101, -101],
+        }
+        for output_name, expected_values in expected_outputs.items():
+            actual_values = ret_val[output_name]
+            self.assertEqual(len(actual_values), len(expected_values))
+            for actual, expected in zip(actual_values, expected_values):
+                self.assertAlmostEqual(round(actual ,0), expected, places=6)
+
+
+    def test_ev_without_ems(self):
+        energy_system = self.load_esdl_file(str(Path(__file__).parent / 'without_ems' / 'test-without-ems-ev.esdl'))
+        service = self.init_e_connection_service(energy_system)
+        edemand_param = {}
+        esdl_id_to_test = "1412f71f-a9d2-4c66-a834-385cf91c3767"
+        ret_val = service.calculate_dispatch(
+            edemand_param,
+            datetime(2024, 1, 14, 0, 15, 0),
+            TimeStepInformation(1, 96),
+            esdl_id_to_test,
+            energy_system,
+        )
+        expected_outputs = {
+            "aggregated_active_power": [3667, 3667, 3667],
+            "aggregated_reactive_power": [1205, 1205, 1205],
+        }
+        for output_name, expected_values in expected_outputs.items():
+            actual_values = ret_val[output_name]
+            for actual, expected in zip(actual_values, expected_values):
+                self.assertAlmostEqual(round(actual ,0), expected)
+
+    def test_heatpump_without_ems(self):
+        energy_system = self.load_esdl_file(str(Path(__file__).parent / 'without_ems' / 'test-without-ems-heatpump.esdl'))
+        service = self.init_e_connection_service(energy_system)
+        edemand_param = self.get_default_set_params()
+        esdl_id_to_test = "1412f71f-a9d2-4c66-a834-385cf91c3767"
+        ret_val = service.calculate_dispatch(
+            edemand_param,
+            datetime(2024, 1, 14, 0, 15, 0),
+            TimeStepInformation(1, 96),
+            esdl_id_to_test,
+            energy_system,
+        )
+        expected_outputs = {
+            "aggregated_active_power": [0, 0, 1499],
+            "aggregated_reactive_power": [0, 0, 304],
+            "heat_power_to_buffer" : 3017,
+            "heat_power_to_house" : 3017,
+            "heat_power_to_tank_dhw" : 1405,
+            "heat_power_to_dhw" : 1405,
+
+        }
+        for output_name, expected_values in expected_outputs.items():
+            actual_values = ret_val[output_name]
+            if isinstance(expected_values, list):
+                for actual, expected in zip(actual_values, expected_values):
+                    self.assertAlmostEqual(round(actual , 0), expected)
+            else:
+                self.assertAlmostEqual(round(actual_values, 0), expected_values)
+
+    def test_hybridheatpump_without_ems(self):
+        energy_system = self.load_esdl_file(str(Path(__file__).parent / 'without_ems' / 'test-without-ems-hybridheatpump.esdl'))
+        service = self.init_e_connection_service(energy_system)
+        edemand_param = self.get_default_set_params()
+        esdl_id_to_test = "5c19dcff-b004-4644-99b9-f42d15a34f3a"
+        ret_val = service.calculate_dispatch(
+            edemand_param,
+            datetime(2024, 1, 14, 0, 15, 0),
+            TimeStepInformation(1, 96),
+            esdl_id_to_test,
+            energy_system,
+        )
+        expected_outputs = {
+            "aggregated_active_power": [120, 0, 0],
+            "aggregated_reactive_power": [24, 0, 0],
+            "heat_power_to_buffer_hhp" : 390,
+            "heat_power_to_house_hhp" : 390
+        }
+        for output_name, expected_values in expected_outputs.items():
+            actual_values = ret_val[output_name]
+            if isinstance(expected_values, list):
+                for actual, expected in zip(actual_values, expected_values):
+                    self.assertAlmostEqual(round(actual , 0), expected)
+            else:
+                self.assertAlmostEqual(round(actual_values, 0), expected_values)
+
+
+
 
 
 if __name__ == '__main__':
