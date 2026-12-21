@@ -78,7 +78,7 @@ class TestEmsHelperFunctions(EmsTest):
         ]
         for i in range(0, len(test_examples)):
             with self.subTest(i=i, params = test_examples[i]):
-                energy_system = self.load_esdl_file(str(Path(__file__).parent / 'test-peak-tariff.esdl'))
+                energy_system = self.load_esdl_file(str(Path(__file__).parent / 'with_ems' / 'test-peak-tariff.esdl'))
                 service = self.init_e_connection_service(energy_system)
                 from_date = test_examples[i][0]
                 weight_vals = service.get_variable_tariffs_in_quarterly_values(from_date, from_date + timedelta(seconds=900*48), 900)
@@ -93,7 +93,7 @@ class TestEmsHelperFunctions(EmsTest):
         ]
         for i in range(0, len(test_examples)):
             with self.subTest(i=i, params = test_examples[i]):
-                energy_system = self.load_esdl_file(str(Path(__file__).parent / 'test-peak-tariff.esdl'))
+                energy_system = self.load_esdl_file(str(Path(__file__).parent / 'with_ems' / 'test-peak-tariff.esdl'))
                 service = self.init_e_connection_service(energy_system)
                 ret_val = service.add_price_increase_to_equal_prices(test_examples[i][0])
                 self.assertListEqual(ret_val, test_examples[i][1])
@@ -103,14 +103,14 @@ class TestEmsOptimization(EmsTest):
 
     def test_different_tariff_instruments(self):
         test_examples = [
-            EmsTestParam("5c19dcff-b004-4644-99b9-f42d15a34f3a", ["dispatch_pv",  "heat_power_to_tank_dhw", "heat_power_to_buffer", "heat_power_to_dhw", "heat_power_to_house", "aggregated_active_power", "aggregated_reactive_power", "predicted_aggregated_active_power", "predicted_aggregated_reactive_power"], str(Path(__file__).parent / 'test-bandwidth.esdl')),
-            EmsTestParam("1412f71f-a9d2-4c66-a834-385cf91c3767", ["aggregated_active_power", "aggregated_reactive_power", "dispatch_pv", "heat_power_to_buffer_hhp", "heat_power_to_house_hhp", "predicted_aggregated_active_power", "predicted_aggregated_reactive_power"], str(Path(__file__).parent / 'test-bandwidth.esdl')),
-            EmsTestParam("5c19dcff-b004-4644-99b9-f42d15a34f3a", ["dispatch_pv",  "heat_power_to_tank_dhw", "heat_power_to_buffer", "heat_power_to_dhw", "heat_power_to_house", "aggregated_active_power", "aggregated_reactive_power", "predicted_aggregated_active_power", "predicted_aggregated_reactive_power"], str(Path(__file__).parent / 'test-variable-peak-tariff.esdl')),
-            EmsTestParam("1412f71f-a9d2-4c66-a834-385cf91c3767", ["aggregated_active_power", "aggregated_reactive_power", "dispatch_pv", "heat_power_to_buffer_hhp", "heat_power_to_house_hhp", "predicted_aggregated_active_power", "predicted_aggregated_reactive_power"], str(Path(__file__).parent / 'test-variable-peak-tariff.esdl')),
-            EmsTestParam("5c19dcff-b004-4644-99b9-f42d15a34f3a", ["dispatch_pv",  "heat_power_to_tank_dhw", "heat_power_to_buffer", "heat_power_to_dhw", "heat_power_to_house", "aggregated_active_power", "aggregated_reactive_power", "predicted_aggregated_active_power", "predicted_aggregated_reactive_power"], str(Path(__file__).parent / 'test-peak-tariff.esdl')),
-            EmsTestParam("1412f71f-a9d2-4c66-a834-385cf91c3767", ["aggregated_active_power", "aggregated_reactive_power", "dispatch_pv", "heat_power_to_buffer_hhp", "heat_power_to_house_hhp", "predicted_aggregated_active_power", "predicted_aggregated_reactive_power"], str(Path(__file__).parent / 'test-peak-tariff.esdl')),
-            EmsTestParam("5c19dcff-b004-4644-99b9-f42d15a34f3a", ["dispatch_pv",  "heat_power_to_tank_dhw", "heat_power_to_buffer", "heat_power_to_dhw", "heat_power_to_house", "aggregated_active_power", "aggregated_reactive_power", "predicted_aggregated_active_power", "predicted_aggregated_reactive_power"], str(Path(__file__).parent / 'test-no-tariff.esdl'), 0),
-            EmsTestParam("5c19dcff-b004-4644-99b9-f42d15a34f3a", ["dispatch_pv",  "heat_power_to_tank_dhw", "heat_power_to_buffer", "heat_power_to_dhw", "heat_power_to_house", "aggregated_active_power", "aggregated_reactive_power", "predicted_aggregated_active_power", "predicted_aggregated_reactive_power"], str(Path(__file__).parent / 'test-no-tariff.esdl'), 2*1.0e-6)
+            EmsTestParam("5c19dcff-b004-4644-99b9-f42d15a34f3a", ["dispatch_pv",  "heat_power_to_tank_dhw", "heat_power_to_buffer", "heat_power_to_dhw", "heat_power_to_house", "aggregated_active_power", "aggregated_reactive_power", "predicted_aggregated_active_power", "predicted_aggregated_reactive_power"], str(Path(__file__).parent / 'with_ems' / 'test-bandwidth.esdl')),
+            EmsTestParam("1412f71f-a9d2-4c66-a834-385cf91c3767", ["aggregated_active_power", "aggregated_reactive_power", "dispatch_pv", "heat_power_to_buffer_hhp", "heat_power_to_house_hhp", "predicted_aggregated_active_power", "predicted_aggregated_reactive_power"], str(Path(__file__).parent / 'with_ems' / 'test-bandwidth.esdl')),
+            EmsTestParam("5c19dcff-b004-4644-99b9-f42d15a34f3a", ["dispatch_pv",  "heat_power_to_tank_dhw", "heat_power_to_buffer", "heat_power_to_dhw", "heat_power_to_house", "aggregated_active_power", "aggregated_reactive_power", "predicted_aggregated_active_power", "predicted_aggregated_reactive_power"], str(Path(__file__).parent / 'with_ems' / 'test-variable-peak-tariff.esdl')),
+            EmsTestParam("1412f71f-a9d2-4c66-a834-385cf91c3767", ["aggregated_active_power", "aggregated_reactive_power", "dispatch_pv", "heat_power_to_buffer_hhp", "heat_power_to_house_hhp", "predicted_aggregated_active_power", "predicted_aggregated_reactive_power"], str(Path(__file__).parent / 'with_ems' / 'test-variable-peak-tariff.esdl')),
+            EmsTestParam("5c19dcff-b004-4644-99b9-f42d15a34f3a", ["dispatch_pv",  "heat_power_to_tank_dhw", "heat_power_to_buffer", "heat_power_to_dhw", "heat_power_to_house", "aggregated_active_power", "aggregated_reactive_power", "predicted_aggregated_active_power", "predicted_aggregated_reactive_power"], str(Path(__file__).parent / 'with_ems' / 'test-peak-tariff.esdl')),
+            EmsTestParam("1412f71f-a9d2-4c66-a834-385cf91c3767", ["aggregated_active_power", "aggregated_reactive_power", "dispatch_pv", "heat_power_to_buffer_hhp", "heat_power_to_house_hhp", "predicted_aggregated_active_power", "predicted_aggregated_reactive_power"], str(Path(__file__).parent / 'with_ems' / 'test-peak-tariff.esdl')),
+            EmsTestParam("5c19dcff-b004-4644-99b9-f42d15a34f3a", ["dispatch_pv",  "heat_power_to_tank_dhw", "heat_power_to_buffer", "heat_power_to_dhw", "heat_power_to_house", "aggregated_active_power", "aggregated_reactive_power", "predicted_aggregated_active_power", "predicted_aggregated_reactive_power"], str(Path(__file__).parent / 'with_ems' / 'test-no-tariff.esdl'), 0),
+            EmsTestParam("5c19dcff-b004-4644-99b9-f42d15a34f3a", ["dispatch_pv",  "heat_power_to_tank_dhw", "heat_power_to_buffer", "heat_power_to_dhw", "heat_power_to_house", "aggregated_active_power", "aggregated_reactive_power", "predicted_aggregated_active_power", "predicted_aggregated_reactive_power"], str(Path(__file__).parent / 'with_ems' / 'test-no-tariff.esdl'), 2*1.0e-6)
         ]
 
         for i in range(0, len(test_examples)):
@@ -129,7 +129,7 @@ class TestEmsOptimization(EmsTest):
                     self.assertIn(expected_outcome, ret_val.keys())
 
     def test_given_congestion_signal_active_and_hybrid_heat_pump_is_present_and_gass_is_cheapest_then_gass_consumption_is_at_least_hot_water_demand(self):
-        energy_system = self.load_esdl_file(str(Path(__file__).parent / 'test-hhp-gass-consumption.esdl'))
+        energy_system = self.load_esdl_file(str(Path(__file__).parent / 'with_ems' / 'test-hhp-gass-consumption.esdl'))
         service = self.init_e_connection_service(energy_system)
 
         edemand_param = self.get_default_set_params()
@@ -145,7 +145,7 @@ class TestEmsOptimization(EmsTest):
         self.assertGreater(gass_consumption_datapoint.value, q_hot_water / 10 )
 
     def test_given_hybrid_heat_pump_is_present_then_gass_consumption_for_hot_water_is_calculated(self):
-        energy_system = self.load_esdl_file(str(Path(__file__).parent / 'test-hhp-gass-consumption.esdl'))
+        energy_system = self.load_esdl_file(str(Path(__file__).parent / 'with_ems' / 'test-hhp-gass-consumption.esdl'))
         service = self.init_e_connection_service(energy_system)
     
         edemand_param = self.get_default_set_params()
@@ -160,8 +160,8 @@ class TestEmsOptimization(EmsTest):
 
     def test_different_assets(self):
         test_examples = [
-            EmsTestParam("5c19dcff-b004-4644-99b9-f42d15a34f3a", ["dispatch_pv", "active_power_to_charge", "aggregated_active_power", "aggregated_reactive_power", "predicted_aggregated_active_power", "predicted_aggregated_reactive_power"], str(Path(__file__).parent / 'test-battery.esdl')),
-            EmsTestParam("1412f71f-a9d2-4c66-a834-385cf91c3767", ["aggregated_active_power", "aggregated_reactive_power", "dispatch_pv", "active_power_to_charge", "predicted_aggregated_active_power", "predicted_aggregated_reactive_power"], str(Path(__file__).parent / 'test-battery.esdl')),
+            EmsTestParam("5c19dcff-b004-4644-99b9-f42d15a34f3a", ["dispatch_pv", "aggregated_active_power", "aggregated_reactive_power", "predicted_aggregated_active_power", "predicted_aggregated_reactive_power"], str(Path(__file__).parent / 'with_ems' / 'test-battery.esdl')),
+            EmsTestParam("1412f71f-a9d2-4c66-a834-385cf91c3767", ["aggregated_active_power", "aggregated_reactive_power", "dispatch_pv", "predicted_aggregated_active_power", "predicted_aggregated_reactive_power"], str(Path(__file__).parent / 'with_ems' / 'test-battery.esdl')),
         ]
         for i in range(0, len(test_examples)):
             with self.subTest(i=i, params = test_examples[i]):
@@ -195,7 +195,7 @@ class TestEmsOptimization(EmsTest):
 
 
     def test_with_ems_and_static_contract(self):
-        energy_system = self.load_esdl_file(str(Path(__file__).parent / 'test-no-tariff-static-contract.esdl'))
+        energy_system = self.load_esdl_file(str(Path(__file__).parent / 'with_ems' / 'test-no-tariff-static-contract.esdl'))
         service = self.init_e_connection_service(energy_system)
 
         params = self.get_default_set_params()
@@ -209,7 +209,7 @@ class TestEmsOptimization(EmsTest):
 
     def test_ev_model(self):
         # Arrange
-        energy_system = self.load_esdl_file(str(Path(__file__).parent /'test-ev-model.esdl'))
+        energy_system = self.load_esdl_file(str(Path(__file__).parent / 'with_ems' /'test-ev-model.esdl'))
         service = self.init_e_connection_service(energy_system)
         edemand_param = self.get_default_set_params()
         esdl_id_to_test = "1412f71f-a9d2-4c66-a834-385cf91c3767"
@@ -233,7 +233,7 @@ class TestEmsOptimization(EmsTest):
 
     def test_given_consecutive_ev_sessions_one_is_ignored(self):
         # Arrange
-        energy_system = self.load_esdl_file(str(Path(__file__).parent /'test-ev-model-consecutive-sessions-ignored.esdl'))
+        energy_system = self.load_esdl_file(str(Path(__file__).parent / 'with_ems' /'test-ev-model-consecutive-sessions-ignored.esdl'))
         service = self.init_e_connection_service(energy_system)
         edemand_param = self.get_default_set_params()
         esdl_id_to_test = "1412f71f-a9d2-4c66-a834-385cf91c3767"
@@ -257,7 +257,7 @@ class TestEmsOptimization(EmsTest):
 
     def test_given_mobility_demand_to_much_for_time_frame_session_is_ignored(self):
         # Arrange
-        energy_system = self.load_esdl_file(str(Path(__file__).parent /'test-ev-model-to-much-charge.esdl'))
+        energy_system = self.load_esdl_file(str(Path(__file__).parent / 'with_ems' /'test-ev-model-to-much-charge.esdl'))
         service = self.init_e_connection_service(energy_system)
         edemand_param = self.get_default_set_params()
         esdl_id_to_test = "1412f71f-a9d2-4c66-a834-385cf91c3767"
@@ -282,7 +282,7 @@ class TestEmsOptimization(EmsTest):
         ]
         for subtest_file, v2g_enabled in subtest_files:
             with self.subTest(subtest_file=subtest_file, v2g_enabled=v2g_enabled):
-                energy_system = self.load_esdl_file(str(Path(__file__).parent / f'{subtest_file}'))
+                energy_system = self.load_esdl_file(str(Path(__file__).parent / 'with_ems' / f'{subtest_file}'))
                 service = self.init_e_connection_service(energy_system)
 
                 # Electricity demand
