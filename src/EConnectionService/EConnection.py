@@ -16,7 +16,7 @@ import numpy as np
 from typing import List
 from EConnectionService.Constants import Constants
 from EConnectionService.HelperMethods import calculate_cop
-from EConnectionService.dataclasses import EmsSchedule, NoEmsSchedule
+from EConnectionService.e_connection_dataclasses import EmsSchedule, NoEmsSchedule
 from EConnectionService.esdl_entity_parameter_parser import EVParameters, EsdlEntityParameterParser, GeneralHeatpumpParameters, HeatPumpParameters
 from EConnectionService.portfolio_optimization import PortfolioOptimizationProblem
 from dots_infrastructure.CalculationServiceHelperFunctions import get_single_param_with_name
