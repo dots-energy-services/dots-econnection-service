@@ -709,15 +709,15 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
                 elif left_to_charge_kwh >= max_to_charge_kwh:
                     p_ev_kw = ev_params.max_power_kw
                 current_soc_kwh = current_soc_kwh + p_ev_kw * fraction_of_hour_to_simulate * ev_params.efficiency
-                p_ev_pred.append(p_ev_kw)
-                soc_pred.append(current_soc_kwh)
+                p_ev_pred.append(float(p_ev_kw))
+                soc_pred.append(float(current_soc_kwh))
             elif ev_present and current_soc_kwh >= ev_params.min_dep_soc_kwh:
-                p_ev_pred.append(0.0)
-                soc_pred.append(current_soc_kwh)
+                p_ev_pred.append(float(0.0))
+                soc_pred.append(float(current_soc_kwh))
             elif not ev_present:
-                soc_to_append = ev_params.arrival_ptus.get(time_step_number.current_time_step_number + i + 1) if time_step_number.current_time_step_number + i + 1 in ev_params.arrival_ptus else 0
-                p_ev_pred.append(0.0)
-                soc_pred.append(soc_to_append)
+                soc_to_append = ev_params.arrival_ptus.get(time_step_number.current_time_step_number + i + 1) if time_step_number.current_time_step_number + i + 1 in ev_params.arrival_ptus else 0.0
+                p_ev_pred.append(float(0.0))
+                soc_pred.append(float(soc_to_append))
                 current_soc_kwh = 0.0
         return (p_ev_pred, soc_pred)
 
@@ -746,8 +746,8 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
             if total_active_power == 0:
                 p_bat = 0.0
 
-            p_bat.append(p_bat)
-            soc_bat.append(current_soc)
+            p_bat.append(float(p_bat))
+            soc_bat.append(float(current_soc))
 
         return p_bat, soc_bat
 
