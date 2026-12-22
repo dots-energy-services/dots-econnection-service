@@ -9,12 +9,15 @@ from dots_infrastructure.EsdlProfileParsingClasses import ParsedDateTimeProfile,
 from dots_infrastructure.DataClasses import EsdlId, HelicsCalculationInformation, PublicationDescription, SubscriptionDescription, TimeStepInformation
 from dots_infrastructure.HelicsFederateHelpers import HelicsSimulationExecutor
 from dots_infrastructure.Logger import LOGGER
-from esdl import ElectricityDemand, ElectricityNetwork, HeatDemandTypeEnum, HeatPump, HeatingDemand, HybridHeatPump, OutPort, esdl, EnergySystem, WaterBuffer
+from esdl import Battery, ElectricityDemand, ElectricityNetwork, HeatDemandTypeEnum, HeatPump, HeatingDemand, HybridHeatPump, OutPort, esdl, EnergySystem, WaterBuffer
+from esdl.esdl_handler import EEnum
 
 import json
 import numpy as np
 from typing import Optional, List
-from EConnectionService.esdl_entity_parameter_parser import EsdlEntityParameterParser
+from EConnectionService.Constants import Constants
+from EConnectionService.HelperMethods import calculate_cop
+from EConnectionService.esdl_entity_parameter_parser import EVParameters, EsdlEntityParameterParser, GeneralHeatpumpParameters, HeatPumpParameters
 from EConnectionService.portfolio_optimization import PortfolioOptimizationProblem
 from dots_infrastructure.CalculationServiceHelperFunctions import get_single_param_with_name
 import math
@@ -72,10 +75,6 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
                                     input_type=h.HelicsDataType.VECTOR),
             SubscriptionDescription(esdl_type="EVChargingStation",
                                     input_name="state_of_charge_ev",
-                                    input_unit="J",
-                                    input_type=h.HelicsDataType.DOUBLE),
-            SubscriptionDescription(esdl_type="Battery",
-                                    input_name="battery_soc",
                                     input_unit="J",
                                     input_type=h.HelicsDataType.DOUBLE),
             SubscriptionDescription(esdl_type="EnergyMarket",
@@ -143,11 +142,6 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
                                    esdl_type="EConnection",
                                    output_name="heat_power_to_house_hhp",
                                    output_unit="W",
-                                   data_type=h.HelicsDataType.DOUBLE),
-            PublicationDescription(global_flag=True,
-                                   esdl_type="EConnection",
-                                   output_name="active_power_to_charge",
-                                   output_unit="W",
                                    data_type=h.HelicsDataType.DOUBLE)
         ]
 
@@ -180,6 +174,7 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
         self.dynamic_flat_prices: dict[EsdlId, float] = {}
         self.esdl_entity_parser = EsdlEntityParameterParser()
         self.hw_heating_demand_profiles: dict[EsdlId, ParsedTimeSeriesProfile] = {}
+        self.sh_heating_demand_profiles: dict[EsdlId, ParsedTimeSeriesProfile] = {}
         self.optimization_problems : dict[EsdlId, PortfolioOptimizationProblem] = {}
 
         # Fixed global data, the same for all econnections
@@ -211,8 +206,7 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
             "active_power" : 0.001,
             "reactive_power" : 0.001,
             "potential_active_power" : 0.001,
-            "state_of_charge_ev" : 1 / 3.6e6,
-            "battery_soc" : 1 / 3.6e6
+            "state_of_charge_ev" : 1 / 3.6e6
         }
         ret_val = {}
         for key, value in param_dict.items():
@@ -254,7 +248,7 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
                     else:
                         asset_portfolio[asset_name] = {'esdl_object': asset, 'phases': self.get_phases_from_asset(asset)}
                         if asset_name == "HybridHeatPump":
-                            self._store_dhw_profile_in_cache(asset)
+                            self._store_heating_profile_in_cache(asset, HeatDemandTypeEnum.from_string('HOT_TAPWATER'), self.hw_heating_demand_profiles)
                 if isinstance(asset, ElectricityNetwork):
                     for port in asset.port:
                         if isinstance(port, OutPort):
@@ -268,17 +262,19 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
             for asset in building.asset:
                 if isinstance(asset, WaterBuffer):
                     if "hw_buffer" in asset.name:
-                        self._store_dhw_profile_in_cache(asset)
+                        self._store_heating_profile_in_cache(asset, HeatDemandTypeEnum.from_string('HOT_TAPWATER'), self.hw_heating_demand_profiles)
+                    if "sh_buffer" in asset.name:
+                        self._store_heating_profile_in_cache(asset, HeatDemandTypeEnum.from_string('SPACE_HEATING'), self.sh_heating_demand_profiles)
 
         if e_demand is not None:
             asset_portfolio[type(e_demand).__name__] = {'esdl_object': e_demand, 'phases': e_demand_phases}
 
         return asset_portfolio
 
-    def _store_dhw_profile_in_cache(self, asset):
-        dhw_demand = self.get_hot_water_demand_profile(asset)
-        if dhw_demand is not None:
-            dhw_profile = dhw_demand.port[1].profile[0]
+    def _store_heating_profile_in_cache(self, asset : HybridHeatPump | WaterBuffer, type : EEnum, cache : dict):
+        demand = self.get_heating_demand_profile(asset, type)
+        if demand is not None:
+            dhw_profile = demand.port[1].profile[0]
             profile = ParsedTimeSeriesProfile(dhw_profile)
             if isinstance(asset, HybridHeatPump):
                 self.hw_heating_demand_profiles[asset.id] = profile
@@ -287,8 +283,8 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
                     connected_to.eContainer()
                     for port in asset.port
                     for connected_to in port.connectedTo
-                    if isinstance(connected_to.eContainer(), esdl.HeatPump))
-                self.hw_heating_demand_profiles[heat_pump.id] = profile
+                    if isinstance(connected_to.eContainer(), esdl.HeatPump) or isinstance(connected_to.eContainer(), esdl.HybridHeatPump))
+                cache[heat_pump.id] = profile
 
 
     @staticmethod
@@ -349,11 +345,12 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
             # Get results
             ret_val = self.get_return_values_from_problem(problem, esdl_id, simulation_time)
         else:
-            ret_val = self.get_return_values_no_ems(param_dict, esdl_id)
+            ret_val = self.get_return_values_no_ems(param_dict, esdl_id, simulation_time, time_step_number)
 
         # Store results
         self.store_return_values(ret_val, simulation_time, esdl_id)
         ret_val.pop('dispatch_ev')
+        ret_val.pop('active_power_to_charge')
 
         return ret_val
 
@@ -400,9 +397,7 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
             problem.create_pv(potential_active_power)
         if 'Battery' in asset_portfolio:
             battery = asset_portfolio['Battery']['esdl_object']
-            state_of_charge = get_single_param_with_name(param_dict, 'battery_soc')
-            state_of_charge = round(state_of_charge, self.round_decimals)
-            problem.create_battery(battery, state_of_charge)
+            problem.create_battery(battery)
         if ('HeatPump' in asset_portfolio) or ('HybridHeatPump' in asset_portfolio):
             # Weather inputs
             air_temperature = get_single_param_with_name(param_dict, "air_temperature")
@@ -476,9 +471,7 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
                                      self.feed_in_price)  # possibly None
 
         # Add constrains and terms to objective function, depending on the presence of the grid tariffs
-        is_grid_tariff = False
         if self.is_static_bw_tariff:
-            is_grid_tariff = True
             problem.create_static_bw_tariff_full_horizon(self.static_bw_price_low,
                                             self.static_bw_price_high,
                                             self.static_bw_powers[esdl_id])
@@ -522,14 +515,14 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
 
         return dhw_profile_slice
 
-    def get_hot_water_demand_profile(self, heat_pump : HybridHeatPump | HeatPump) -> HeatingDemand:
+    def get_heating_demand_profile(self, heat_pump : HybridHeatPump | WaterBuffer, heating_type : EEnum) -> HeatingDemand:
         connected_ports = [port for port in heat_pump.port if len(port.connectedTo) > 0]
         for connected_port in connected_ports:
             for entity in connected_port.connectedTo:
-                if isinstance(entity.eContainer(), HeatingDemand) and entity.eContainer().type == HeatDemandTypeEnum.from_string('HOT_TAPWATER'):
+                if isinstance(entity.eContainer(), HeatingDemand) and entity.eContainer().type == heating_type:
                     return entity.eContainer()
 
-    def get_return_values_no_ems(self, param_dict: dict, esdl_id: str):
+    def get_return_values_no_ems(self, param_dict: dict, esdl_id: str, current_time : datetime, time_step_number : TimeStepInformation):
         ret_val = {'dispatch_ev': 0.0, 'dispatch_pv': -0.0, 'heat_power_to_tank_dhw': 0.0, 'heat_power_to_buffer': 0.0,
                    'heat_power_to_dhw': 0.0, 'heat_power_to_house': 0.0, 'heat_power_to_buffer_hhp': 0.0,
                    'heat_power_to_house_hhp': 0.0, 'aggregated_active_power': [0.0, 0.0, 0.0],
@@ -544,15 +537,105 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
 
         asset_portfolio = self.asset_portfolios[esdl_id]
 
-        active_power = get_single_param_with_name(param_dict, "active_power")[0]
-        p, q = self.get_p_q_3ph_from_asset(asset_portfolio, 'ElectricityDemand', active_power)
-        aggregated_active_power += p
-        aggregated_reactive_power += q
+        if 'ElectricityDemand' in asset_portfolio:
+            active_power = get_single_param_with_name(param_dict, "active_power")
+            active_power_rounded = [round(val, self.round_decimals) for val in active_power]
+            self.influx_connector.set_time_step_data_point(esdl_id, 'active_dispatch_baseload', current_time, active_power_rounded[0])
+            p, q = self.get_p_q_3ph_from_asset(asset_portfolio, 'ElectricityDemand', active_power_rounded[0])
+            aggregated_active_power += p
+            aggregated_reactive_power += q
+        
+            p, q = self.get_p_q_3ph_from_asset(asset_portfolio, 'ElectricityDemand', active_power_rounded[1])
+            predicted_aggregated_active_power += p
+            predicted_aggregated_reactive_power += q
+        if 'PVInstallation' in asset_portfolio:
+            potential_active_power = get_single_param_with_name(param_dict, "potential_active_power")
+            potential_active_power_rounded = [round(val, self.round_decimals) for val in potential_active_power]
+            p, q = self.get_p_q_3ph_from_asset(asset_portfolio, 'PVInstallation', potential_active_power_rounded[0])
+            aggregated_active_power -= p
+            aggregated_reactive_power -= q
 
-        active_power = get_single_param_with_name(param_dict, "active_power")[1]
-        p, q = self.get_p_q_3ph_from_asset(asset_portfolio, 'ElectricityDemand', active_power)
-        predicted_aggregated_active_power += p
-        predicted_aggregated_reactive_power += q
+            p, q = self.get_p_q_3ph_from_asset(asset_portfolio, 'PVInstallation', potential_active_power_rounded[1])
+            predicted_aggregated_active_power -= p
+            predicted_aggregated_reactive_power -= q
+        if ('HeatPump' in asset_portfolio or 'HybridHeatPump' in asset_portfolio):
+            asset_name = 'HeatPump' if 'HeatPump' in asset_portfolio else 'HybridHeatPump'
+            esdl_object : HeatPump | HybridHeatPump = asset_portfolio[asset_name]['esdl_object']
+
+            heat_pump_params = self.esdl_entity_parser.get_heatpump_parameters(esdl_object) if asset_name == 'HeatPump' else self.esdl_entity_parser.get_hybridheatpump_parameters(esdl_object)
+
+            profile_sh = self.sh_heating_demand_profiles[esdl_object.id]
+            profile_hw = self.hw_heating_demand_profiles[esdl_object.id]
+            air_temperature = get_single_param_with_name(param_dict, "air_temperature")
+            current_sh_demand_kw = profile_sh.get_data(current_time, current_time + timedelta(seconds=2*self.ems_time_step_seconds))
+            current_hw_demand_l_per_s = profile_hw.get_data(current_time, current_time + timedelta(seconds=2*self.ems_time_step_seconds))
+
+            p_hp_kw = self._calculate_p_hp_kw(esdl_object, heat_pump_params, air_temperature, current_sh_demand_kw, current_hw_demand_l_per_s)
+
+            p_hp = p_hp_kw[0] * 1000
+            p, q = self.get_p_q_3ph_from_asset(asset_portfolio, asset_name, p_hp)
+            aggregated_active_power += p
+            aggregated_reactive_power += q
+
+            p_hp = p_hp_kw[1] * 1000
+            p, q = self.get_p_q_3ph_from_asset(asset_portfolio, asset_name, p_hp)
+            predicted_aggregated_active_power += p
+            predicted_aggregated_reactive_power += q
+
+            if isinstance(esdl_object, HeatPump):
+                ret_val['heat_power_to_house'] = current_sh_demand_kw[0] * 1000
+                ret_val['heat_power_to_buffer'] = current_sh_demand_kw[0] * 1000
+                current_hw_demand = self._dhw_demand_kw(current_hw_demand_l_per_s[0], heat_pump_params)
+                ret_val['heat_power_to_tank_dhw'] = current_hw_demand * 1000
+                ret_val['heat_power_to_dhw'] = current_hw_demand * 1000
+                self.influx_connector.set_time_step_data_point(esdl_id, 'heat_power_to_dhw', current_time, ret_val["heat_power_to_dhw"])
+                self.influx_connector.set_time_step_data_point(esdl_id, 'heat_power_to_house', current_time, ret_val["heat_power_to_house"])
+                self.influx_connector.set_time_step_data_point(esdl_id, 'active_dispatch_hp', current_time, p_hp)
+            elif isinstance(esdl_object, HybridHeatPump):
+                ret_val['heat_power_to_buffer_hhp'] = current_sh_demand_kw[0] * 1000
+                ret_val['heat_power_to_house_hhp'] = current_sh_demand_kw[0] * 1000
+                self.influx_connector.set_time_step_data_point(esdl_id, 'heat_power_to_house_hhp', current_time, ret_val["heat_power_to_house_hhp"])
+                self.influx_connector.set_time_step_data_point(esdl_id, 'active_dispatch_hhp', current_time, p_hp)
+
+        if 'EVChargingStation' in asset_portfolio:
+            ev_charging_station = asset_portfolio['EVChargingStation']['esdl_object']
+            ev_params = self.esdl_entity_parser.get_ev_parameters(ev_charging_station, self.simulator_configuration.start_time, self.simulator_configuration.simulation_duration_in_seconds, self.ems_time_step_seconds, time_step_number)
+            p_ev_pred, soc_pred = self._determine_ev_schedule(time_step_number, ev_params )
+
+            p_ev = p_ev_pred[0] * 1000
+            p, q = self.get_p_q_3ph_from_asset(asset_portfolio, 'EVChargingStation', p_ev)
+            aggregated_active_power += p
+            aggregated_reactive_power += q
+            self.influx_connector.set_time_step_data_point(esdl_id, 'soc_ev', current_time, float(soc_pred[1]))
+            self.esdl_entity_parser.set_soc_ev(ev_charging_station, float(soc_pred[1]))
+            ret_val['dispatch_ev'] = float(p_ev)
+
+            p_ev = p_ev_pred[1] * 1000
+            p, q = self.get_p_q_3ph_from_asset(asset_portfolio, 'EVChargingStation', p_ev)
+            predicted_aggregated_active_power += p
+            predicted_aggregated_reactive_power += q
+
+        if 'Battery' in asset_portfolio:
+            battery = asset_portfolio['Battery']['esdl_object']
+            battery_params = self.esdl_entity_parser.get_battery_parameters(battery)
+            total_active_power = np.sum(aggregated_active_power)
+            p_bat_kw = self._calculate_p_bat_timestep(total_active_power, battery)
+            ret_val['active_power_to_charge'] = p_bat_kw * 1000
+
+            p, q = self.get_p_q_3ph_from_asset(asset_portfolio, 'Battery', p_bat_kw)
+            aggregated_active_power += p
+            aggregated_reactive_power += q
+            new_soc_battery = battery_params.current_soc_kwh + p_bat_kw * battery_params.charge_efficiency
+            self.esdl_entity_parser.set_battery_soc(battery, new_soc_battery)
+
+            total_active_power = np.sum(predicted_aggregated_active_power)
+            p_bat_kw = self._calculate_p_bat_timestep(total_active_power, battery)
+            p, q = self.get_p_q_3ph_from_asset(asset_portfolio, 'Battery', p_bat_kw)
+
+            predicted_aggregated_active_power += p
+            predicted_aggregated_reactive_power += q
+
+
 
         ret_val['aggregated_active_power'] = aggregated_active_power.tolist()
         ret_val['aggregated_reactive_power'] = aggregated_reactive_power.tolist()
@@ -560,6 +643,86 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
         ret_val['predicted_aggregated_reactive_power'] = predicted_aggregated_reactive_power.tolist()
 
         return ret_val
+
+    def _calculate_p_hp_kw(self, esdl_object : HeatPump | HybridHeatPump, heat_pump_params : GeneralHeatpumpParameters, air_temperature : list[float], 
+                           current_sh_demand_kw : ParsedTimeSeriesProfile, current_hw_demand_l_per_s : ParsedTimeSeriesProfile) -> list[float]:
+        ret_val = []
+        for i in range(2):
+            p_hp_kw = self._calculate_p_sh_hp(air_temperature[i], heat_pump_params.buffer_temp_set, current_sh_demand_kw[i])
+            if isinstance(esdl_object, HeatPump):
+                p_hp_kw += self._calculate_p_hp_hw_kw(air_temperature[i], esdl_object, current_hw_demand_l_per_s[i])
+            ret_val.append(p_hp_kw)
+        return ret_val
+
+    def _determine_ev_schedule(self, time_step_number: TimeStepInformation, ev_params : EVParameters) -> tuple[list[float], list[float]]:
+        p_ev_pred = []
+        soc_pred = [ev_params.current_soc_kwh]
+        fraction_of_hour_to_simulate = self.ems_time_step_seconds / 3600
+        min_to_charge_kwh = ev_params.min_power_kw * ev_params.efficiency * fraction_of_hour_to_simulate 
+        max_to_charge_kwh = ev_params.max_power_kw * ev_params.efficiency * fraction_of_hour_to_simulate 
+        current_soc_kwh = ev_params.current_soc_kwh
+        max_i = 2
+        for i in range(max_i):
+            ev_present = any(arr_ptu <= time_step_number.current_time_step_number + i <= dep_ptu for arr_ptu, dep_ptu in zip(ev_params.arrival_ptus.keys(), ev_params.departure_ptus.keys()))
+            arr_ptu = time_step_number.current_time_step_number + i 
+            current_soc_kwh = ev_params.arrival_ptus.get(arr_ptu) if arr_ptu in ev_params.arrival_ptus else current_soc_kwh
+            if ev_present and current_soc_kwh <= ev_params.min_dep_soc_kwh:
+                p_ev_kw = 0
+                left_to_charge_kwh = ev_params.min_dep_soc_kwh - current_soc_kwh
+                if min_to_charge_kwh <= left_to_charge_kwh <= max_to_charge_kwh:
+                    p_ev_kw = left_to_charge_kwh / (ev_params.efficiency * fraction_of_hour_to_simulate )
+                elif 0 < left_to_charge_kwh <= min_to_charge_kwh:
+                    p_ev_kw = ev_params.min_power_kw
+                elif left_to_charge_kwh >= max_to_charge_kwh:
+                    p_ev_kw = ev_params.max_power_kw
+                current_soc_kwh = current_soc_kwh + p_ev_kw * fraction_of_hour_to_simulate * ev_params.efficiency
+                p_ev_pred.append(p_ev_kw)
+                soc_pred.append(current_soc_kwh)
+            elif ev_present and current_soc_kwh >= ev_params.min_dep_soc_kwh:
+                p_ev_pred.append(0.0)
+                soc_pred.append(current_soc_kwh)
+            elif not ev_present:
+                soc_to_append = ev_params.arrival_ptus.get(time_step_number.current_time_step_number + i + 1) if time_step_number.current_time_step_number + i + 1 in ev_params.arrival_ptus else 0
+                p_ev_pred.append(0.0)
+                soc_pred.append(soc_to_append)
+                current_soc_kwh = 0.0
+        return (p_ev_pred, soc_pred)
+
+    def _calculate_p_bat_timestep(self, total_active_power : float, battery : Battery):
+        battery_params = self.esdl_entity_parser.get_battery_parameters(battery)
+        max_amount_to_charge_kwh = self.ems_time_step_seconds/3600 * battery_params.charge_efficiency * battery_params.max_charge_rate_kw
+        max_amount_to_discharge_kwh = self.ems_time_step_seconds/3600 * battery_params.discharge_efficiency * battery_params.max_charge_rate_kw
+        if battery_params.current_soc_kwh + max_amount_to_charge_kwh > battery_params.capacity_kwh:
+            max_amount_to_charge_kwh = battery_params.capacity_kwh - battery_params.current_soc_kwh
+        if battery_params.current_soc_kwh - max_amount_to_discharge_kwh < 0:
+            max_amount_to_discharge_kwh = -battery_params.current_soc_kwh
+
+        max_amount_to_charge_kw = max_amount_to_charge_kwh / self.ems_time_step_seconds
+        max_amount_to_discharge_kw = max_amount_to_discharge_kwh / self.ems_time_step_seconds
+        
+        if total_active_power > 0:
+            p_bat = min(max_amount_to_charge_kw, total_active_power)
+        if total_active_power < 0:
+            p_bat = min(abs(total_active_power), max_amount_to_discharge_kw)
+
+        return p_bat
+
+    def _calculate_p_sh_hp(self, air_temperature : float, buffer_temp_set : float, current_sh_demand_kw : float) -> float:
+        cop_sh = calculate_cop(buffer_temp_set, air_temperature)
+        p_sh = current_sh_demand_kw / cop_sh 
+        return p_sh
+
+    def _calculate_p_hp_hw_kw(self, air_temperature : float, esdl_object : HeatPump, current_hw_demand_l_per_s : float) -> float:
+        heat_pump_params = self.esdl_entity_parser.get_heatpump_parameters(esdl_object)
+        cop_dhw = calculate_cop(heat_pump_params.dhw_temp_set, air_temperature)
+        dhw_demand_kws = self._dhw_demand_kw(current_hw_demand_l_per_s, heat_pump_params)
+        p_hw = dhw_demand_kws / cop_dhw
+        return p_hw
+
+    def _dhw_demand_kw(self, current_hw_demand_l_per_s : float, heat_pump_params : HeatPumpParameters) -> float:
+        heat_capacity_water = Constants.HEAT_CAPACITY_WATER
+        dhw_demand_kws = current_hw_demand_l_per_s * heat_capacity_water * (heat_pump_params.dhw_temp_set - heat_pump_params.dhw_temp_tap)
+        return dhw_demand_kws
 
     def get_return_values_from_problem(self, problem: PortfolioOptimizationProblem, esdl_id: EsdlId, simulation_time : datetime):
         ret_val = {'dispatch_ev': 0.0, 'dispatch_pv': -0.0, 'heat_power_to_tank_dhw': 0.0, 'heat_power_to_buffer': 0.0,
@@ -604,8 +767,12 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
             predicted_aggregated_reactive_power += q
 
         if 'Battery' in asset_portfolio:
+            battery = asset_portfolio['Battery']['esdl_object']
             p_battery = self.get_power_value_battery_at_index(problem, asset_portfolio, 0)
             ret_val['active_power_to_charge'] = p_battery
+            soc_bat = problem.get_value_from_component_at_time_index('soc', 1)
+            self.influx_connector.set_time_step_data_point(esdl_id, 'soc_bat', simulation_time, soc_bat)
+            self.esdl_entity_parser.set_battery_soc(battery, soc_bat)
 
             p, q = self.get_p_q_3ph_from_asset(asset_portfolio, 'Battery', p_battery)
             aggregated_active_power += p

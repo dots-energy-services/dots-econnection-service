@@ -9,6 +9,7 @@ from pyomo.core.base.param import IndexedParam, ScalarParam
 from typing import Optional
 
 from EConnectionService.Constants import Constants
+from EConnectionService.HelperMethods import calculate_cop
 from EConnectionService.esdl_entity_parameter_parser import EVParameters, EsdlEntityParameterParser, HybridHeatPumpParameters
 
 
@@ -222,15 +223,15 @@ class PortfolioOptimizationProblem:
             m.p_pv_use[t] + m.p_pv_sell[t] <= m.p_pv_max[t]
         )
 
-    def create_battery(self, battery: esdl.Battery, state_of_charge : float):
+    def create_battery(self, battery: esdl.Battery):
 
         parameters = self.esdl_entity_parser.get_battery_parameters(battery)
 
         # Parameters
-        self.model.capacity = pyo.Param(within=pyo.NonNegativeReals, initialize=parameters.capacity_kw)
-        self.model.init_soc = pyo.Param(within=pyo.NonNegativeReals, initialize=state_of_charge)
+        self.model.capacity = pyo.Param(within=pyo.NonNegativeReals, initialize=parameters.capacity_kwh)
+        self.model.init_soc = pyo.Param(within=pyo.NonNegativeReals, initialize=parameters.current_soc_kwh)
 
-        self.model.hor_soc = pyo.Param(within=pyo.NonNegativeReals, initialize=0.5 * parameters.capacity_kw)
+        self.model.hor_soc = pyo.Param(within=pyo.NonNegativeReals, initialize=0.5 * parameters.capacity_kwh)
         self.model.ch_eff = pyo.Param(within=pyo.NonNegativeReals, initialize=parameters.charge_efficiency)
         self.model.dis_ch_eff = pyo.Param(within=pyo.NonNegativeReals, initialize=parameters.discharge_efficiency)
         self.model.max_ch_rate = pyo.Param(within=pyo.NonNegativeReals, initialize=parameters.max_charge_rate_kw)
@@ -366,8 +367,8 @@ class PortfolioOptimizationProblem:
         self.model.COP_element = pyo.Param(within=pyo.NonNegativeReals, initialize=heat_pump_params.cop_element)
 
         # Take simplified approach to cops
-        cops_sh = [self.calculate_cop(heat_pump_params.buffer_temp_set, T_air) for T_air in air_temperature]
-        cops_dhw = [self.calculate_cop(heat_pump_params.dhw_temp_set, T_air) for T_air in air_temperature]
+        cops_sh = [calculate_cop(heat_pump_params.buffer_temp_set, T_air) for T_air in air_temperature]
+        cops_dhw = [calculate_cop(heat_pump_params.dhw_temp_set, T_air) for T_air in air_temperature]
         self.model.COP_sh = pyo.Param(self.model.time_index_soc, within=pyo.NonNegativeReals, initialize=self.it2dict(cops_sh))
         self.model.COP_dhw = pyo.Param(self.model.time_index_soc, within=pyo.NonNegativeReals, initialize=self.it2dict(cops_dhw))
 
@@ -571,7 +572,7 @@ class PortfolioOptimizationProblem:
         self.model.T_house_max = pyo.Param(within=pyo.NonNegativeReals, initialize=hybrid_heat_pump_params.house_temp_max)
         self.model.T_house_hor = pyo.Param(within=pyo.NonNegativeReals, initialize=hybrid_heat_pump_params.house_temp_hor)
 
-        cops = [self.calculate_cop(hybrid_heat_pump_params.buffer_temp_set, T_air) for T_air in air_temperature]
+        cops = [calculate_cop(hybrid_heat_pump_params.buffer_temp_set, T_air) for T_air in air_temperature]
         self.model.cop = pyo.Param(self.model.time_index_p, within=pyo.NonNegativeReals, initialize=self.it2dict(cops))
 
         # initial values from input
@@ -1074,7 +1075,4 @@ class PortfolioOptimizationProblem:
                 d[(i + 1, j + 1)] = matrix[i, j]
         return d
 
-    @staticmethod
-    def calculate_cop(T_set, T_out):
-        dT = T_set - T_out
-        return 8.736555867367798 - 0.18997851 * dT + 0.00125921 * dT ** 2
+

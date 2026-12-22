@@ -77,7 +77,8 @@ class BatteryParameters:
     discharge_efficiency : float
     max_charge_rate_kw : float
     max_discharge_rate_kw : float
-    capacity_kw : float
+    capacity_kwh : float
+    current_soc_kwh : float
 
 class EsdlEntityParameterParser:
 
@@ -279,7 +280,7 @@ class EsdlEntityParameterParser:
             current_datetime = simulation_start_time
             end_date_time = simulation_start_time + timedelta(seconds = simulation_duration_in_seconds)
             ev_d : dict = json.loads(ev.description)
-            ptu = 1
+            ptu = 0
             min_dep_soc_kwh = 0.8 * ev_d['capacity_kwh']
             while current_datetime <= end_date_time:
                 profile_elem_arr = next((elem for elem in datetime_profile.element if current_datetime <= elem.from_ < current_datetime + timedelta(seconds=time_step_in_seconds) and elem.from_ >= simulation_start_time and elem.to <= end_date_time), None)
@@ -307,7 +308,7 @@ class EsdlEntityParameterParser:
                 max_soc_kwh=ev_d['capacity_kwh'],
                 max_power_kw=ev.power * 0.001,
                 efficiency = ev_d['efficiency'],
-                current_soc_kwh=0,
+                current_soc_kwh=arrival_ptus.get(timestep_information.current_time_step_number) if timestep_information.current_time_step_number in arrival_ptus else 0,
                 implements_v2g=ev_d.get('implements_v2g', False),
                 min_soc_kwh=ev_d['min_soc_percentage_v2g'] * ev_d['capacity_kwh'],
                 min_power_kw=ev_d['min_charge_rate_kw'],
@@ -348,9 +349,13 @@ class EsdlEntityParameterParser:
                 discharge_efficiency=battery.dischargeEfficiency,
                 max_charge_rate_kw=battery.maxChargeRate * 0.001,
                 max_discharge_rate_kw=battery.maxDischargeRate * 0.001,
-                capacity_kw=battery.capacity / 3.6e6
+                capacity_kwh=battery.capacity / 3.6e6,
+                current_soc_kwh = (battery.fillLevel/100 * battery.capacity)/3.6e6
             )
         return self._battery_cache[key]
+
+    def set_battery_soc(self, battery: esdl.Battery, soc_bat : float):
+        self._battery_cache[battery.id].current_soc_kwh = soc_bat
     
     def get_capacity_from_econnection(self, econnection: esdl.EConnection) -> float:
         key = econnection.id
