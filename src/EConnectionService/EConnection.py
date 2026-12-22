@@ -606,9 +606,10 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
             self.influx_connector.set_time_step_data_point(esdl_id, 'active_dispatch_ev', simulation_time, schedule.ev_schedule[index_to_store])
 
         if 'Battery' in asset_portfolio:
+            battery = asset_portfolio['Battery']['esdl_object']
             self.influx_connector.set_time_step_data_point(esdl_id, 'active_power_to_charge', simulation_time, schedule.batt_schedule[index_to_store])
             self.influx_connector.set_time_step_data_point(esdl_id, 'soc_bat', simulation_time, schedule.batt_soc_schedule[index_to_store + 1])
-            self.esdl_entity_parser.set_battery_soc(ev_charging_station, schedule.batt_soc_schedule[index_to_store + 1])
+            self.esdl_entity_parser.set_battery_soc(battery, schedule.batt_soc_schedule[index_to_store + 1])
 
         return ret_val
 
@@ -727,29 +728,31 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
         max_amount_to_charge_kwh = franction_of_hour * battery_params.charge_efficiency * battery_params.max_charge_rate_kw
         max_amount_to_discharge_kwh = franction_of_hour * battery_params.discharge_efficiency * battery_params.max_charge_rate_kw
         current_soc = battery_params.current_soc_kwh
-        p_bat = []
+        p_bat_vals = []
         soc_bat = [current_soc]
         for total_active_power in total_active_powers:
-            if battery_params.current_soc_kwh + max_amount_to_charge_kwh > battery_params.capacity_kwh:
+            current_max_amount_to_charge_kwh = max_amount_to_charge_kwh
+            current_max_amount_to_discharge_kwh = max_amount_to_discharge_kwh
+            if current_soc + max_amount_to_charge_kwh > battery_params.capacity_kwh:
                 current_max_amount_to_charge_kwh = battery_params.capacity_kwh - current_soc
-            if battery_params.current_soc_kwh - max_amount_to_discharge_kwh < 0:
+            if current_soc - max_amount_to_discharge_kwh < 0:
                 current_max_amount_to_discharge_kwh = -current_soc
 
-            max_amount_to_charge_kw = current_max_amount_to_charge_kwh / franction_of_hour
-            max_amount_to_discharge_kw = current_max_amount_to_discharge_kwh / franction_of_hour
+            max_amount_to_charge_kw = current_max_amount_to_charge_kwh / (franction_of_hour *  battery_params.charge_efficiency)
+            max_amount_to_discharge_kw = current_max_amount_to_discharge_kwh / (franction_of_hour *  battery_params.discharge_efficiency)
             if total_active_power > 0:
                 p_bat = min(max_amount_to_charge_kw, total_active_power)
-                current_soc += p_bat * franction_of_hour
+                current_soc += p_bat * franction_of_hour * battery_params.charge_efficiency
             if total_active_power < 0:
                 p_bat = min(abs(total_active_power), max_amount_to_discharge_kw)
-                current_soc += p_bat * franction_of_hour
+                current_soc += p_bat * franction_of_hour * battery_params.discharge_efficiency
             if total_active_power == 0:
                 p_bat = 0.0
 
-            p_bat.append(float(p_bat))
+            p_bat_vals.append(float(p_bat))
             soc_bat.append(float(current_soc))
 
-        return p_bat, soc_bat
+        return p_bat_vals, soc_bat
 
     def _calculate_p_sh_hp(self, air_temperature : float, buffer_temp_set : float, current_sh_demand_kw : float) -> float:
         cop_sh = calculate_cop(buffer_temp_set, air_temperature)
