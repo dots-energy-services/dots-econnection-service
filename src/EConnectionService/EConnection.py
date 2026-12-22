@@ -333,7 +333,8 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
         power_values_at_index = self.get_total_active_and_reactive_power_values_from_schedule(schedule, esdl_id, 1)
         ret_val['predicted_aggregated_active_power'] = power_values_at_index['aggregated_reactive_power']
         ret_val['predicted_aggregated_reactive_power'] = power_values_at_index['aggregated_reactive_power']
-        if (simulation_time.hour == 0 or simulation_time.hour == 12) and simulation_time.minute == 0:
+        # if (simulation_time.hour == 0 or simulation_time.hour == 12) and simulation_time.minute == 0:
+        if False:
             ret_val['prognosis_aggregated_active_power'] = [ret_val['aggregated_active_power'], ret_val['predicted_aggregated_active_power']]
             ret_val['prognosis_aggregated_reactive_power'] = [ret_val['aggregated_reactive_power'], ret_val['predicted_aggregated_reactive_power']]
             for i in range(2, self.optimization_horizon):
