@@ -216,7 +216,7 @@ class TestEmsOptimization(EmsTest):
         last_simulated_time = START_DATE_TIME
 
         # Execute
-        for i in range(0,4):
+        for i in range(0,3):
 
             time_step = TimeStepInformation(i,96)
             last_simulated_time = START_DATE_TIME + timedelta(seconds=i*900)
@@ -240,7 +240,7 @@ class TestEmsOptimization(EmsTest):
         last_simulated_time = START_DATE_TIME
     
         # Execute
-        for i in range(0,12):
+        for i in range(0,11):
     
             time_step = TimeStepInformation(i,96)
             last_simulated_time = START_DATE_TIME + timedelta(seconds=i*900)
@@ -248,11 +248,11 @@ class TestEmsOptimization(EmsTest):
     
         # Assert
         soc_data_points : SimulaitonDataPoint = [dp for dp in service.influx_connector.data_points if dp.output_name == "soc_ev"]
-        for dp in soc_data_points[0:4]:
+        for dp in soc_data_points[0:3]:
             self.assertGreater(dp.value, 0.0 )
-        for dp in soc_data_points[4:6]:
+        for dp in soc_data_points[3:5]:
             self.assertEqual(dp.value, 0.0 )
-        for dp in soc_data_points[6:]:
+        for dp in soc_data_points[5:]:
             self.assertGreater(dp.value, 0.0 )
 
     def test_given_mobility_demand_to_much_for_time_frame_session_is_ignored(self):

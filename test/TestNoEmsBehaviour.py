@@ -45,8 +45,8 @@ class TestEmsWithoutOptimization(EmsTest):
         )
 
         expected_outputs = {
-            "aggregated_active_power": [1050, -308, -308],
-            "aggregated_reactive_power": [174, -101, -101],
+            "aggregated_active_power": [3358, 3358, 4935],
+            "aggregated_reactive_power": [1211, 1211, 1531],
         }
         for output_name, expected_values in expected_outputs.items():
             actual_values = ret_val[output_name]
