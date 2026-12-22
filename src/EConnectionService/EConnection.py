@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
 from datetime import datetime, timedelta
-from decimal import Decimal
 from email.policy import default
 import re
 import highspy
@@ -14,7 +13,7 @@ from esdl.esdl_handler import EEnum
 
 import json
 import numpy as np
-from typing import Optional, List
+from typing import List
 from EConnectionService.Constants import Constants
 from EConnectionService.HelperMethods import calculate_cop
 from EConnectionService.esdl_entity_parameter_parser import EVParameters, EsdlEntityParameterParser, GeneralHeatpumpParameters, HeatPumpParameters
@@ -102,6 +101,16 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
             PublicationDescription(global_flag=True,
                                    esdl_type="EConnection",
                                    output_name="predicted_aggregated_reactive_power",
+                                   output_unit="VAr",
+                                   data_type=h.HelicsDataType.VECTOR),
+            PublicationDescription(global_flag=True, 
+                                   esdl_type="EConnection", 
+                                   output_name="prognosis_aggregated_active_power",
+                                   output_unit="W", 
+                                   data_type=h.HelicsDataType.VECTOR),
+            PublicationDescription(global_flag=True,
+                                   esdl_type="EConnection",
+                                   output_name="prognosis_aggregated_reactive_power",
                                    output_unit="VAr",
                                    data_type=h.HelicsDataType.VECTOR),
             PublicationDescription(global_flag=True,
@@ -304,6 +313,24 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
 
         return phases
 
+    def get_return_values_ems(self, esdl_id : EsdlId, simulation_time : datetime, problem : PortfolioOptimizationProblem):
+        ret_val = self.store_and_get_current_state_variables_optimization_problem(problem, esdl_id, simulation_time)
+        power_values_at_index = self.get_total_active_and_reactive_power_values_from_problem(problem, esdl_id, simulation_time, 0)
+        ret_val['aggregated_active_power'] = power_values_at_index['aggregated_active_power']
+        ret_val['aggregated_reactive_power'] = power_values_at_index['aggregated_reactive_power']
+        power_values_at_index = self.get_total_active_and_reactive_power_values_from_problem(problem, esdl_id, simulation_time, 1)
+        ret_val['predicted_aggregated_active_power'] = power_values_at_index['aggregated_reactive_power']
+        ret_val['predicted_aggregated_reactive_power'] = power_values_at_index['aggregated_reactive_power']
+        if simulation_time.hour == 0 or simulation_time.hour == 12:
+            ret_val['prognosis_aggregated_active_power'] = [ret_val['aggregated_active_power'], ret_val['predicted_aggregated_active_power']]
+            ret_val['prognosis_aggregated_reactive_power'] = [ret_val['aggregated_reactive_power'], ret_val['predicted_aggregated_reactive_power']]
+            for i in range(2, self.optimization_horizon):
+                power_values_at_index = self.get_total_active_and_reactive_power_values_from_problem(problem, esdl_id, simulation_time, i)
+                ret_val['prognosis_aggregated_active_power'].append(power_values_at_index['aggregated_reactive_power'])
+                ret_val['prognosis_aggregated_reactive_power'].append(power_values_at_index['aggregated_reactive_power'])
+
+        return ret_val
+
     def calculate_dispatch(self,
                            param_dict: dict,
                            simulation_time: datetime,
@@ -338,14 +365,12 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
                 self.peak_costs[esdl_id] = problem.get_first_value_from_component('peak_costs')
 
             # Get results
-            ret_val = self.get_return_values_from_problem(problem, esdl_id, simulation_time)
+            ret_val = self.get_return_values_ems(esdl_id, simulation_time, problem)
         else:
             ret_val = self.get_return_values_no_ems(param_dict, esdl_id, simulation_time, time_step_number)
 
         # Store results
-        self.store_return_values(ret_val, simulation_time, esdl_id)
-        ret_val.pop('dispatch_ev')
-        ret_val.pop('active_power_to_charge')
+        self.store_power_values(ret_val, simulation_time, esdl_id)
 
         return ret_val
 
@@ -719,85 +744,39 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
         dhw_demand_kws = current_hw_demand_l_per_s * heat_capacity_water * (heat_pump_params.dhw_temp_set - heat_pump_params.dhw_temp_tap)
         return dhw_demand_kws
 
-    def get_return_values_from_problem(self, problem: PortfolioOptimizationProblem, esdl_id: EsdlId, simulation_time : datetime):
-        ret_val = {'dispatch_ev': 0.0, 'dispatch_pv': -0.0, 'heat_power_to_tank_dhw': 0.0, 'heat_power_to_buffer': 0.0,
+    def store_and_get_current_state_variables_optimization_problem(self, problem: PortfolioOptimizationProblem, esdl_id: EsdlId, simulation_time : datetime):
+
+        ret_val = {'dispatch_pv': 0.0, 'heat_power_to_tank_dhw': 0.0, 'heat_power_to_buffer': 0.0,
                    'heat_power_to_dhw': 0.0, 'heat_power_to_house': 0.0, 'heat_power_to_buffer_hhp': 0.0,
-                   'heat_power_to_house_hhp': 0.0, 'aggregated_active_power': [0.0, 0.0, 0.0],
-                   'aggregated_reactive_power': [0.0, 0.0, 0.0],
-                   'predicted_aggregated_active_power': [0.0, 0.0, 0.0], 'predicted_aggregated_reactive_power': [0.0, 0.0, 0.0], 
-                   'active_power_to_charge' : 0.0}
-
-        aggregated_active_power = np.array([0.0, 0.0, 0.0])
-        aggregated_reactive_power = np.array([0.0, 0.0, 0.0])
-        predicted_aggregated_active_power = np.array([0.0, 0.0, 0.0])
-        predicted_aggregated_reactive_power = np.array([0.0, 0.0, 0.0])
-
+                   'heat_power_to_house_hhp': 0.0}
         asset_portfolio = self.asset_portfolios[esdl_id]
 
         if 'ElectricityDemand' in asset_portfolio:
-            # Only grab the first value. The other values in the horizon don't matter
             p_edemand_w = problem.get_model_parameter_value('p_edemand') * 1000
-            p, q = self.get_p_q_3ph_from_asset(asset_portfolio, 'ElectricityDemand', p_edemand_w)
-            aggregated_active_power += p
-            aggregated_reactive_power += q
             self.influx_connector.set_time_step_data_point(esdl_id, 'active_dispatch_baseload', simulation_time, p_edemand_w)
-
-            p_edemand_w = problem.get_model_parameter_value('p_edemand', 1) * 1000
-            p, q = self.get_p_q_3ph_from_asset(asset_portfolio, 'ElectricityDemand', p_edemand_w)
-            predicted_aggregated_active_power += p
-            predicted_aggregated_reactive_power += q
-
 
         if 'PVInstallation' in asset_portfolio:
             p_pv = self.get_power_value_pv_at_index(problem, 0)
-            ret_val['dispatch_pv'] = p_pv
-
-            p, q = self.get_p_q_3ph_from_asset(asset_portfolio, 'PVInstallation', p_pv)
-            aggregated_active_power += p
-            aggregated_reactive_power += q
-            
-            p_pv = self.get_power_value_pv_at_index(problem, 1)
-            p, q = self.get_p_q_3ph_from_asset(asset_portfolio, 'PVInstallation', p_pv)
-            predicted_aggregated_active_power += p
-            predicted_aggregated_reactive_power += q
+            self.influx_connector.set_time_step_data_point(esdl_id, 'active_dispatch_pv', simulation_time, p_pv)
 
         if 'Battery' in asset_portfolio:
             battery = asset_portfolio['Battery']['esdl_object']
-            p_battery = self.get_power_value_battery_at_index(problem, asset_portfolio, 0)
-            ret_val['active_power_to_charge'] = p_battery
+            p_battery_w = self.get_power_value_battery_at_index(problem, asset_portfolio, 0) * 1000
             soc_bat = problem.get_value_from_component_at_time_index('soc', 1)
             self.influx_connector.set_time_step_data_point(esdl_id, 'soc_bat', simulation_time, soc_bat)
             self.esdl_entity_parser.set_battery_soc(battery, soc_bat)
-
-            p, q = self.get_p_q_3ph_from_asset(asset_portfolio, 'Battery', p_battery)
-            aggregated_active_power += p
-            aggregated_reactive_power += q
-
-            p_battery = self.get_power_value_battery_at_index(problem, asset_portfolio, 1)
-            p, q = self.get_p_q_3ph_from_asset(asset_portfolio, 'Battery', p_battery)
-            predicted_aggregated_active_power += p
-            predicted_aggregated_reactive_power += q
+            self.influx_connector.set_time_step_data_point(esdl_id, 'active_dispatch_battery', simulation_time, p_battery_w)
 
         if 'HeatPump' in asset_portfolio:
-            p_hp_w = problem.get_first_value_from_component('p_hp') * 1000
-            ret_val["heat_power_to_tank_dhw"] = problem.get_first_value_from_component('Q_to_dhw_tank') * 1000
             heat_element = problem.get_first_value_from_component('z_element_on') * problem.get_model_scalar_value('Q_element') * 1000
             ret_val["heat_power_to_tank_dhw"] += heat_element
             ret_val["heat_power_to_buffer"] = problem.get_first_value_from_component('Q_to_buffer') * 1000
             ret_val["heat_power_to_dhw"] = problem.get_model_parameter_value('Q_to_dhw') * 1000
             ret_val["heat_power_to_house"] = problem.get_first_value_from_component('Q_to_house') * 1000
+            p_hp_w = problem.get_first_value_from_component('p_hp') * 1000
             self.influx_connector.set_time_step_data_point(esdl_id, 'heat_power_to_dhw', simulation_time, ret_val["heat_power_to_dhw"])
             self.influx_connector.set_time_step_data_point(esdl_id, 'heat_power_to_house', simulation_time, ret_val["heat_power_to_house"])
             self.influx_connector.set_time_step_data_point(esdl_id, 'active_dispatch_hp', simulation_time, p_hp_w)
-
-            p, q = self.get_p_q_3ph_from_asset(asset_portfolio, 'HeatPump', p_hp_w)
-            aggregated_active_power += p
-            aggregated_reactive_power += q
-
-            p_hp_w = problem.get_value_from_component_at_time_index('p_hp', 1) * 1000
-            p, q = self.get_p_q_3ph_from_asset(asset_portfolio, 'HeatPump', p_hp_w)
-            predicted_aggregated_active_power += p
-            predicted_aggregated_reactive_power += q
 
         if 'HybridHeatPump' in asset_portfolio:
             p_hhp_w = problem.get_first_value_from_component('p_hhp') * 1000
@@ -808,30 +787,13 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
             LOGGER.debug(f"Gass burned: {v_gass_m3} m3")
             self.influx_connector.set_time_step_data_point(esdl_id, 'hhp_gass_consumption', simulation_time, v_gass_m3)
 
-            p, q = self.get_p_q_3ph_from_asset(asset_portfolio, 'HybridHeatPump', p_hhp_w)
-            aggregated_active_power += p
-            aggregated_reactive_power += q
-
-            p_hhp_w = problem.get_value_from_component_at_time_index('p_hhp', 1) * 1000
-            p, q = self.get_p_q_3ph_from_asset(asset_portfolio, 'HybridHeatPump', p_hhp_w)
-            predicted_aggregated_active_power += p
-            predicted_aggregated_reactive_power += q
-
         if 'EVChargingStation' in asset_portfolio:
             ev = asset_portfolio['EVChargingStation']['esdl_object']
             soc_ev = problem.get_value_from_component_at_time_index('soc_ev', 1)
             self.influx_connector.set_time_step_data_point(esdl_id, 'soc_ev', simulation_time, soc_ev)
             self.esdl_entity_parser.set_soc_ev(ev, soc_ev)
             p_ev_w = self.get_power_value_ev_at_index(problem, 0)
-            p, q = self.get_p_q_3ph_from_asset(asset_portfolio, 'EVChargingStation', p_ev_w)
-            aggregated_active_power += p
-            aggregated_reactive_power += q
-            ret_val['dispatch_ev'] = p_ev_w
-            
-            p_ev_w = self.get_power_value_ev_at_index(problem, 1)
-            p, q = self.get_p_q_3ph_from_asset(asset_portfolio, 'EVChargingStation', p_ev_w)
-            predicted_aggregated_active_power += p
-            predicted_aggregated_reactive_power += q
+            self.influx_connector.set_time_step_data_point(esdl_id, 'active_dispatch_ev', simulation_time, p_ev_w)
 
         buy_costs = problem.get_first_value_from_component('buy_costs')
         sell_rev = problem.get_first_value_from_component('sell_rev')
@@ -839,11 +801,58 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
         LOGGER.info(f"Profit from selling: {sell_rev}")
         total_costs_excluding_grid_tariffs = buy_costs - sell_rev
         self.influx_connector.set_time_step_data_point(esdl_id, 'total_costs_ex_grid_tariffs', simulation_time, total_costs_excluding_grid_tariffs)
+        return ret_val
 
+
+    def get_total_active_and_reactive_power_values_from_problem(self, problem: PortfolioOptimizationProblem, esdl_id: EsdlId, simulation_time : datetime, index_to_get : int):
+
+        aggregated_active_power = np.array([0.0, 0.0, 0.0])
+        aggregated_reactive_power = np.array([0.0, 0.0, 0.0])
+
+        asset_portfolio = self.asset_portfolios[esdl_id]
+
+        if 'ElectricityDemand' in asset_portfolio:
+            # Only grab the first value. The other values in the horizon don't matter
+            p_edemand_w = problem.get_model_parameter_value('p_edemand', index_to_get) * 1000
+            p, q = self.get_p_q_3ph_from_asset(asset_portfolio, 'ElectricityDemand', p_edemand_w)
+            aggregated_active_power += p
+            aggregated_reactive_power += q
+
+        if 'PVInstallation' in asset_portfolio:
+            p_pv = self.get_power_value_pv_at_index(problem, index_to_get)
+            p, q = self.get_p_q_3ph_from_asset(asset_portfolio, 'PVInstallation', p_pv)
+            aggregated_active_power += p
+            aggregated_reactive_power += q
+
+        if 'Battery' in asset_portfolio:
+            p_battery = self.get_power_value_battery_at_index(problem, asset_portfolio, index_to_get)
+            p, q = self.get_p_q_3ph_from_asset(asset_portfolio, 'Battery', p_battery)
+            aggregated_active_power += p
+            aggregated_reactive_power += q
+
+        if 'HeatPump' in asset_portfolio:
+            p_hp_w = problem.get_value_from_component_at_time_index('p_hp', index_to_get) * 1000
+            p, q = self.get_p_q_3ph_from_asset(asset_portfolio, 'HeatPump', p_hp_w)
+            aggregated_active_power += p
+            aggregated_reactive_power += q
+
+        if 'HybridHeatPump' in asset_portfolio:
+            p_hhp_w = problem.get_value_from_component_at_time_index('p_hhp', index_to_get) * 1000
+            p, q = self.get_p_q_3ph_from_asset(asset_portfolio, 'HybridHeatPump', p_hhp_w)
+            aggregated_active_power += p
+            aggregated_reactive_power += q
+
+
+        if 'EVChargingStation' in asset_portfolio:
+            p_ev_w = self.get_power_value_ev_at_index(problem, index_to_get)
+            p, q = self.get_p_q_3ph_from_asset(asset_portfolio, 'EVChargingStation', p_ev_w)
+            aggregated_active_power += p
+            aggregated_reactive_power += q
+
+
+        ret_val = {}
         ret_val['aggregated_active_power'] = aggregated_active_power.tolist()
         ret_val['aggregated_reactive_power'] = aggregated_reactive_power.tolist()
-        ret_val['predicted_aggregated_active_power'] = predicted_aggregated_active_power.tolist()
-        ret_val['predicted_aggregated_reactive_power'] = predicted_aggregated_reactive_power.tolist() 
 
         return ret_val
 
@@ -869,7 +878,7 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
         p_pv = p_use_w + p_sell_w
         return p_pv
 
-    def store_return_values(self, ret_val: dict, simulation_time: datetime, esdl_id: EsdlId):
+    def store_power_values(self, ret_val: dict, simulation_time: datetime, esdl_id: EsdlId):
         active_powers = ret_val['aggregated_active_power']
         reactive_powers = ret_val['aggregated_reactive_power']
 
@@ -880,9 +889,6 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
             self.influx_connector.set_time_step_data_point(esdl_id, name_apparent_power, simulation_time, apparent_power)
             self.influx_connector.set_time_step_data_point(esdl_id, name_active_power, simulation_time, active_powers[i])
 
-        self.influx_connector.set_time_step_data_point(esdl_id, 'active_dispatch_ev', simulation_time, ret_val.get('dispatch_ev', 0.0))
-        self.influx_connector.set_time_step_data_point(esdl_id, 'active_dispatch_pv', simulation_time, ret_val.get('dispatch_pv', 0.0))
-        self.influx_connector.set_time_step_data_point(esdl_id, 'active_dispatch_battery', simulation_time, ret_val.get('active_power_to_charge', 0.0))
 
     def get_p_q_3ph_from_asset(self, asset_portfolio: dict, asset_name: str, total_p: float) -> np.array:
         # Distribute p evenly over the connected phases
