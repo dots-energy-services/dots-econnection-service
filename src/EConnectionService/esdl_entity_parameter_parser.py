@@ -308,7 +308,7 @@ class EsdlEntityParameterParser:
                 max_soc_kwh=ev_d['capacity_kwh'],
                 max_power_kw=ev.power * 0.001,
                 efficiency = ev_d['efficiency'],
-                current_soc_kwh=arrival_ptus.get(timestep_information.current_time_step_number) if timestep_information.current_time_step_number in arrival_ptus else 0,
+                current_soc_kwh=arrival_ptus.get(timestep_information.current_time_step_number) if timestep_information.current_time_step_number in arrival_ptus else 0.0,
                 implements_v2g=ev_d.get('implements_v2g', False),
                 min_soc_kwh=ev_d['min_soc_percentage_v2g'] * ev_d['capacity_kwh'],
                 min_power_kw=ev_d['min_charge_rate_kw'],
@@ -355,7 +355,9 @@ class EsdlEntityParameterParser:
         return self._battery_cache[key]
 
     def set_battery_soc(self, battery: esdl.Battery, soc_bat : float):
-        self._battery_cache[battery.id].current_soc_kwh = soc_bat
+        eps = 1.0e-3
+        soc_to_set = 0.0 if -eps < soc_bat < 0 else soc_bat
+        self._battery_cache[battery.id].current_soc_kwh = soc_to_set
     
     def get_capacity_from_econnection(self, econnection: esdl.EConnection) -> float:
         key = econnection.id
