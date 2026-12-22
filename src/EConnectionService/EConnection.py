@@ -16,7 +16,7 @@ import numpy as np
 from typing import List
 from EConnectionService.Constants import Constants
 from EConnectionService.HelperMethods import calculate_cop
-from EConnectionService.dataclasses import EmsSchedule, NoEmsSchedule
+from EConnectionService.e_connection_dataclasses import EmsSchedule, NoEmsSchedule
 from EConnectionService.esdl_entity_parameter_parser import EVParameters, EsdlEntityParameterParser, GeneralHeatpumpParameters, HeatPumpParameters
 from EConnectionService.portfolio_optimization import PortfolioOptimizationProblem
 from dots_infrastructure.CalculationServiceHelperFunctions import get_single_param_with_name
@@ -114,11 +114,6 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
                                    output_name="prognosis_aggregated_reactive_power",
                                    output_unit="VAr",
                                    data_type=h.HelicsDataType.VECTOR),
-            PublicationDescription(global_flag=True,
-                                   esdl_type="EConnection",
-                                   output_name="dispatch_pv",
-                                   output_unit="W",
-                                   data_type=h.HelicsDataType.DOUBLE),
             PublicationDescription(global_flag=True,
                                    esdl_type="EConnection",
                                    output_name="heat_power_to_tank_dhw",
@@ -315,36 +310,46 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
 
         return phases
 
-    def get_ems_schedule(self, problem : PortfolioOptimizationProblem):
-        e_demand_schedule = [problem.get_model_parameter_value('p_edemand', i) for i in range(self.optimization_horizon)]
+    def get_ems_schedule(self, problem : PortfolioOptimizationProblem, esdl_id : EsdlId):
+        portfolio = self.asset_portfolios[esdl_id]
+        e_demand_schedule = [problem.get_model_parameter_value('p_edemand', i) * 1000 for i in range(self.optimization_horizon)]
         pv_schedule = [self.get_power_value_pv_at_index(problem, i) for i in range(self.optimization_horizon)]
         ev_schedule = [self.get_power_value_ev_at_index(problem, i) for i in range(self.optimization_horizon)]
-        hp_schedule = [problem.get_value_from_component_at_time_index('p_hhp', i) * 1000 for i in range(self.optimization_horizon)]
-        battery_schedule = [self.get_power_value_battery_at_index(problem, i) for i in range(self.optimization_horizon)]
+        hp_schedule = [0.0 for _ in range(self.optimization_horizon)]
+        if 'HeatPump' in portfolio:
+            hp_schedule = [problem.get_value_from_component_at_time_index('p_hp', i) * 1000 for i in range(self.optimization_horizon)]
+        if 'HybridHeatPump' in portfolio:
+            hp_schedule = [problem.get_value_from_component_at_time_index('p_hhp', i) * 1000 for i in range(self.optimization_horizon)]
+
+        battery_schedule = [self.get_power_value_battery_at_index_in_w(problem, i) for i in range(self.optimization_horizon)]
         return EmsSchedule(e_demand_schedule, pv_schedule, hp_schedule, ev_schedule, battery_schedule)
 
 
     def get_return_values_ems(self, esdl_id : EsdlId, simulation_time : datetime, problem : PortfolioOptimizationProblem):
         ret_val = self.store_and_get_current_state_variables_optimization_problem(problem, esdl_id, simulation_time)
-        schedule = self.get_ems_schedule(problem)
-        self.append_power_values(esdl_id, simulation_time, ret_val, schedule)
+        schedule = self.get_ems_schedule(problem, esdl_id)
+        self.append_power_values(esdl_id, simulation_time, ret_val, schedule, 0)
 
         return ret_val
 
-    def append_power_values(self, esdl_id : EsdlId, simulation_time : datetime, ret_val : dict, schedule : EmsSchedule):
-        power_values_at_index = self.get_total_active_and_reactive_power_values_from_schedule(schedule, esdl_id, 0)
+    def append_power_values(self, esdl_id : EsdlId, simulation_time : datetime, ret_val : dict, schedule : EmsSchedule, index_to_start : int):
+        power_values_at_index = self.get_total_active_and_reactive_power_values_from_schedule(schedule, esdl_id, index_to_start)
         ret_val['aggregated_active_power'] = power_values_at_index['aggregated_active_power']
         ret_val['aggregated_reactive_power'] = power_values_at_index['aggregated_reactive_power']
-        power_values_at_index = self.get_total_active_and_reactive_power_values_from_schedule(schedule, esdl_id, 1)
+        power_values_at_index = self.get_total_active_and_reactive_power_values_from_schedule(schedule, esdl_id, index_to_start + 1)
         ret_val['predicted_aggregated_active_power'] = power_values_at_index['aggregated_reactive_power']
         ret_val['predicted_aggregated_reactive_power'] = power_values_at_index['aggregated_reactive_power']
-        if (simulation_time.hour == 0 or simulation_time.hour == 12) and simulation_time.minute == 0:
+        # if (simulation_time.hour == 0 or simulation_time.hour == 12) and simulation_time.minute == 0:
+        if False:
             ret_val['prognosis_aggregated_active_power'] = [ret_val['aggregated_active_power'], ret_val['predicted_aggregated_active_power']]
             ret_val['prognosis_aggregated_reactive_power'] = [ret_val['aggregated_reactive_power'], ret_val['predicted_aggregated_reactive_power']]
             for i in range(2, self.optimization_horizon):
                 power_values_at_index = self.get_total_active_and_reactive_power_values_from_schedule(schedule, esdl_id, i)
                 ret_val['prognosis_aggregated_active_power'].append(power_values_at_index['aggregated_reactive_power'])
                 ret_val['prognosis_aggregated_reactive_power'].append(power_values_at_index['aggregated_reactive_power'])
+        else:
+            ret_val['prognosis_aggregated_active_power'] = []
+            ret_val['prognosis_aggregated_reactive_power'] = []
 
     def calculate_dispatch(self,
                            param_dict: dict,
@@ -608,22 +613,24 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
             self.influx_connector.set_time_step_data_point(esdl_id, 'active_dispatch_ev', simulation_time, schedule.ev_schedule[index_to_store])
 
         if 'Battery' in asset_portfolio:
-            self.influx_connector.set_time_step_data_point(esdl_id, 'active_power_to_charge', simulation_time, schedule.batt_schedule[index_to_store])
+            battery = asset_portfolio['Battery']['esdl_object']
+            self.influx_connector.set_time_step_data_point(esdl_id, 'active_dispatch_battery', simulation_time, schedule.batt_schedule[index_to_store])
             self.influx_connector.set_time_step_data_point(esdl_id, 'soc_bat', simulation_time, schedule.batt_soc_schedule[index_to_store + 1])
-            self.esdl_entity_parser.set_battery_soc(ev_charging_station, schedule.batt_soc_schedule[index_to_store + 1])
+            self.esdl_entity_parser.set_battery_soc(battery, schedule.batt_soc_schedule[index_to_store + 1])
 
         return ret_val
 
     def get_return_values_no_ems(self, param_dict: dict, esdl_id: str, current_time : datetime, time_step_number : TimeStepInformation):
         schedule = self.no_ems_schedules.get(esdl_id, None)
-        if ((current_time.hour == 0 or current_time.hour == 12) and current_time.minute == 0) or schedule is None:
-            self.no_ems_schedules[esdl_id] = self.get_schedule_no_ems(param_dict, esdl_id, current_time, time_step_number, self.optimization_horizon)
-        
+        if ((current_time.hour == 0 or current_time.hour == 12) and current_time.minute == 0) or schedule is None or schedule.index_to_pick == self.optimization_horizon - 1:
+            schedule = self.get_schedule_no_ems(param_dict, esdl_id, current_time, time_step_number, self.optimization_horizon)
+            self.no_ems_schedules[esdl_id] = schedule
 
         ret_val = self.store_and_get_current_state_variables_no_ems(param_dict, esdl_id, current_time, schedule)
-        self.append_power_values(esdl_id, current_time, ret_val, schedule)
+        self.append_power_values(esdl_id, current_time, ret_val, schedule, schedule.index_to_pick)
 
         schedule.index_to_pick += 1
+        return ret_val
 
     def get_schedule_no_ems(self, param_dict: dict, esdl_id: str, current_time : datetime, time_step_number : TimeStepInformation, schedule_length : int):
 
@@ -676,7 +683,7 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
         hp_schedule = [val.item() for val in hp_schedule]
         pv_schedule = [val.item() for val in pv_schedule]
         e_demand_schedule = [val.item() for val in e_demand_schedule]
-        return NoEmsSchedule(e_demand_schedule, pv_schedule, hp_schedule, ev_schedule, soc_ev_schedule, battery_schedule, battery_soc_schedule )
+        return NoEmsSchedule(e_demand_schedule, pv_schedule, hp_schedule, ev_schedule, battery_schedule, soc_ev_schedule, battery_soc_schedule )
 
     def _calculate_p_hp_kw(self, esdl_object : HeatPump | HybridHeatPump, heat_pump_params : GeneralHeatpumpParameters, air_temperature : list[float], 
                            current_sh_demand_kw : list[float], current_hw_demand_l_per_s : list[float]) -> list[float]:
@@ -710,15 +717,15 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
                 elif left_to_charge_kwh >= max_to_charge_kwh:
                     p_ev_kw = ev_params.max_power_kw
                 current_soc_kwh = current_soc_kwh + p_ev_kw * fraction_of_hour_to_simulate * ev_params.efficiency
-                p_ev_pred.append(p_ev_kw)
-                soc_pred.append(current_soc_kwh)
+                p_ev_pred.append(float(p_ev_kw))
+                soc_pred.append(float(current_soc_kwh))
             elif ev_present and current_soc_kwh >= ev_params.min_dep_soc_kwh:
-                p_ev_pred.append(0.0)
-                soc_pred.append(current_soc_kwh)
+                p_ev_pred.append(float(0.0))
+                soc_pred.append(float(current_soc_kwh))
             elif not ev_present:
-                soc_to_append = ev_params.arrival_ptus.get(time_step_number.current_time_step_number + i + 1) if time_step_number.current_time_step_number + i + 1 in ev_params.arrival_ptus else 0
-                p_ev_pred.append(0.0)
-                soc_pred.append(soc_to_append)
+                soc_to_append = ev_params.arrival_ptus.get(time_step_number.current_time_step_number + i + 1) if time_step_number.current_time_step_number + i + 1 in ev_params.arrival_ptus else 0.0
+                p_ev_pred.append(float(0.0))
+                soc_pred.append(float(soc_to_append))
                 current_soc_kwh = 0.0
         return (p_ev_pred, soc_pred)
 
@@ -726,31 +733,33 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
         battery_params = self.esdl_entity_parser.get_battery_parameters(battery)
         franction_of_hour = self.ems_time_step_seconds/3600
         max_amount_to_charge_kwh = franction_of_hour * battery_params.charge_efficiency * battery_params.max_charge_rate_kw
-        max_amount_to_discharge_kwh = franction_of_hour * battery_params.discharge_efficiency * battery_params.max_charge_rate_kw
+        max_amount_to_discharge_kwh = franction_of_hour * battery_params.discharge_efficiency * battery_params.max_discharge_rate_kw
         current_soc = battery_params.current_soc_kwh
-        p_bat = []
+        p_bat_vals = []
         soc_bat = [current_soc]
-        for total_active_power in total_active_powers:
-            if battery_params.current_soc_kwh + max_amount_to_charge_kwh > battery_params.capacity_kwh:
+        for total_active_power_w in total_active_powers:
+            current_max_amount_to_charge_kwh = max_amount_to_charge_kwh
+            current_max_amount_to_discharge_kwh = max_amount_to_discharge_kwh
+            if current_soc + max_amount_to_charge_kwh > battery_params.capacity_kwh:
                 current_max_amount_to_charge_kwh = battery_params.capacity_kwh - current_soc
-            if battery_params.current_soc_kwh - max_amount_to_discharge_kwh < 0:
-                current_max_amount_to_discharge_kwh = -current_soc
+            if current_soc - max_amount_to_discharge_kwh < 0:
+                current_max_amount_to_discharge_kwh = current_soc
 
-            max_amount_to_charge_kw = current_max_amount_to_charge_kwh / franction_of_hour
-            max_amount_to_discharge_kw = current_max_amount_to_discharge_kwh / franction_of_hour
-            if total_active_power > 0:
-                p_bat = min(max_amount_to_charge_kw, total_active_power)
-                current_soc += p_bat * franction_of_hour
-            if total_active_power < 0:
-                p_bat = min(abs(total_active_power), max_amount_to_discharge_kw)
-                current_soc += p_bat * franction_of_hour
-            if total_active_power == 0:
+            max_amount_to_charge_w = (current_max_amount_to_charge_kwh / (franction_of_hour *  battery_params.charge_efficiency)) * 1000
+            max_amount_to_discharge_w = (current_max_amount_to_discharge_kwh / (franction_of_hour *  battery_params.discharge_efficiency)) * 1000
+            if total_active_power_w > 0:
+                p_bat = -min(max_amount_to_discharge_w, total_active_power_w)
+                current_soc += (p_bat * franction_of_hour * battery_params.charge_efficiency) / 1000
+            if total_active_power_w < 0:
+                p_bat = min(abs(total_active_power_w), max_amount_to_charge_w)
+                current_soc += (p_bat * franction_of_hour * battery_params.discharge_efficiency) / 1000
+            if total_active_power_w == 0:
                 p_bat = 0.0
 
-            p_bat.append(p_bat)
-            soc_bat.append(current_soc)
+            p_bat_vals.append(float(p_bat))
+            soc_bat.append(float(current_soc))
 
-        return p_bat, soc_bat
+        return p_bat_vals, soc_bat
 
     def _calculate_p_sh_hp(self, air_temperature : float, buffer_temp_set : float, current_sh_demand_kw : float) -> float:
         cop_sh = calculate_cop(buffer_temp_set, air_temperature)
@@ -786,18 +795,20 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
 
         if 'Battery' in asset_portfolio:
             battery = asset_portfolio['Battery']['esdl_object']
-            p_battery_w = self.get_power_value_battery_at_index(problem, asset_portfolio, 0) * 1000
+            p_battery_w = self.get_power_value_battery_at_index_in_w(problem, 0)
             soc_bat = problem.get_value_from_component_at_time_index('soc', 1)
             self.influx_connector.set_time_step_data_point(esdl_id, 'soc_bat', simulation_time, soc_bat)
             self.esdl_entity_parser.set_battery_soc(battery, soc_bat)
             self.influx_connector.set_time_step_data_point(esdl_id, 'active_dispatch_battery', simulation_time, p_battery_w)
 
         if 'HeatPump' in asset_portfolio:
+            ret_val["heat_power_to_tank_dhw"] = problem.get_first_value_from_component('Q_to_dhw_tank') * 1000
             heat_element = problem.get_first_value_from_component('z_element_on') * problem.get_model_scalar_value('Q_element') * 1000
             ret_val["heat_power_to_tank_dhw"] += heat_element
             ret_val["heat_power_to_buffer"] = problem.get_first_value_from_component('Q_to_buffer') * 1000
             ret_val["heat_power_to_dhw"] = problem.get_model_parameter_value('Q_to_dhw') * 1000
             ret_val["heat_power_to_house"] = problem.get_first_value_from_component('Q_to_house') * 1000
+            
             p_hp_w = problem.get_first_value_from_component('p_hp') * 1000
             self.influx_connector.set_time_step_data_point(esdl_id, 'heat_power_to_dhw', simulation_time, ret_val["heat_power_to_dhw"])
             self.influx_connector.set_time_step_data_point(esdl_id, 'heat_power_to_house', simulation_time, ret_val["heat_power_to_house"])
@@ -867,7 +878,6 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
             aggregated_active_power += p
             aggregated_reactive_power += q
 
-
         if 'EVChargingStation' in asset_portfolio:
             p_ev_w = schedule.ev_schedule[index_to_get]
             p, q = self.get_p_q_3ph_from_asset(asset_portfolio, 'EVChargingStation', p_ev_w)
@@ -881,7 +891,7 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
 
         return ret_val
 
-    def get_power_value_battery_at_index(self, problem : PortfolioOptimizationProblem, index : int):
+    def get_power_value_battery_at_index_in_w(self, problem : PortfolioOptimizationProblem, index : int):
         p_ch_w = problem.get_value_from_component_at_time_index('p_ch', index) * 1000
         p_bat_use_w = problem.get_value_from_component_at_time_index('p_bat_use', index) * 1000
         p_bat_sell_w = problem.get_value_from_component_at_time_index('p_bat_sell', index) * 1000
