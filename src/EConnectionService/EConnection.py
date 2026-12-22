@@ -73,10 +73,6 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
                                     input_name="house_temperatures",
                                     input_unit="K",
                                     input_type=h.HelicsDataType.VECTOR),
-            SubscriptionDescription(esdl_type="EVChargingStation",
-                                    input_name="state_of_charge_ev",
-                                    input_unit="J",
-                                    input_type=h.HelicsDataType.DOUBLE),
             SubscriptionDescription(esdl_type="EnergyMarket",
                                     input_name="day_ahead_prices",
                                     input_unit="EURO/MWh",
@@ -205,8 +201,7 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
             "solar_irradiance" : 0.001,
             "active_power" : 0.001,
             "reactive_power" : 0.001,
-            "potential_active_power" : 0.001,
-            "state_of_charge_ev" : 1 / 3.6e6
+            "potential_active_power" : 0.001
         }
         ret_val = {}
         for key, value in param_dict.items():
