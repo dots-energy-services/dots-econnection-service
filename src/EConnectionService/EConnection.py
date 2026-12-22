@@ -116,11 +116,6 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
                                    data_type=h.HelicsDataType.VECTOR),
             PublicationDescription(global_flag=True,
                                    esdl_type="EConnection",
-                                   output_name="dispatch_pv",
-                                   output_unit="W",
-                                   data_type=h.HelicsDataType.DOUBLE),
-            PublicationDescription(global_flag=True,
-                                   esdl_type="EConnection",
                                    output_name="heat_power_to_tank_dhw",
                                    output_unit="W",
                                    data_type=h.HelicsDataType.DOUBLE),
@@ -616,14 +611,15 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
 
     def get_return_values_no_ems(self, param_dict: dict, esdl_id: str, current_time : datetime, time_step_number : TimeStepInformation):
         schedule = self.no_ems_schedules.get(esdl_id, None)
-        if ((current_time.hour == 0 or current_time.hour == 12) and current_time.minute == 0) or schedule is None:
-            self.no_ems_schedules[esdl_id] = self.get_schedule_no_ems(param_dict, esdl_id, current_time, time_step_number, self.optimization_horizon)
-        
+        if ((current_time.hour == 0 or current_time.hour == 12) and current_time.minute == 0) or schedule is None or schedule.index_to_pick == self.optimization_horizon:
+            schedule = self.get_schedule_no_ems(param_dict, esdl_id, current_time, time_step_number, self.optimization_horizon)
+            self.no_ems_schedules[esdl_id] = schedule
 
         ret_val = self.store_and_get_current_state_variables_no_ems(param_dict, esdl_id, current_time, schedule)
         self.append_power_values(esdl_id, current_time, ret_val, schedule)
 
         schedule.index_to_pick += 1
+        return ret_val
 
     def get_schedule_no_ems(self, param_dict: dict, esdl_id: str, current_time : datetime, time_step_number : TimeStepInformation, schedule_length : int):
 
@@ -676,7 +672,7 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
         hp_schedule = [val.item() for val in hp_schedule]
         pv_schedule = [val.item() for val in pv_schedule]
         e_demand_schedule = [val.item() for val in e_demand_schedule]
-        return NoEmsSchedule(e_demand_schedule, pv_schedule, hp_schedule, ev_schedule, soc_ev_schedule, battery_schedule, battery_soc_schedule )
+        return NoEmsSchedule(e_demand_schedule, pv_schedule, hp_schedule, ev_schedule, battery_schedule, soc_ev_schedule, battery_soc_schedule )
 
     def _calculate_p_hp_kw(self, esdl_object : HeatPump | HybridHeatPump, heat_pump_params : GeneralHeatpumpParameters, air_temperature : list[float], 
                            current_sh_demand_kw : list[float], current_hw_demand_l_per_s : list[float]) -> list[float]:
@@ -786,7 +782,7 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
 
         if 'Battery' in asset_portfolio:
             battery = asset_portfolio['Battery']['esdl_object']
-            p_battery_w = self.get_power_value_battery_at_index(problem, asset_portfolio, 0) * 1000
+            p_battery_w = self.get_power_value_battery_at_index(problem, 0) * 1000
             soc_bat = problem.get_value_from_component_at_time_index('soc', 1)
             self.influx_connector.set_time_step_data_point(esdl_id, 'soc_bat', simulation_time, soc_bat)
             self.esdl_entity_parser.set_battery_soc(battery, soc_bat)

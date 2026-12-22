@@ -89,7 +89,8 @@ class TestEmsWithoutOptimization(EmsTest):
                 esdl_id_to_test,
                 energy_system,
             )
-        total_energy_charged_kwh = sum([dp.value for dp in service.influx_connector.data_points if dp.output_name == "active_dispatch_ev"]) / 4000 * 0.95
+        acitve_dispatch_ev_points = [dp.value for dp in service.influx_connector.data_points if dp.output_name == "active_dispatch_ev"]
+        total_energy_charged_kwh = sum(acitve_dispatch_ev_points) / 4000 * 0.95
         self.assertAlmostEqual(total_energy_charged_kwh, 5.0825)
 
     def test_heatpump_without_ems(self):
