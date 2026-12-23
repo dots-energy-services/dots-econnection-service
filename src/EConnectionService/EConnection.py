@@ -315,7 +315,7 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
         pv_schedule = [self.get_power_value_pv_at_index(problem, i) for i in range(self.optimization_horizon)]
         ev_schedule = [self.get_power_value_ev_at_index(problem, i) for i in range(self.optimization_horizon)]
         hp_schedule = [problem.get_value_from_component_at_time_index('p_hhp', i) * 1000 for i in range(self.optimization_horizon)]
-        battery_schedule = [self.get_power_value_battery_at_index(problem, i) for i in range(self.optimization_horizon)]
+        battery_schedule = [self.get_power_value_battery_at_index_in_w(problem, i) for i in range(self.optimization_horizon)]
         return EmsSchedule(e_demand_schedule, pv_schedule, hp_schedule, ev_schedule, battery_schedule)
 
 
@@ -789,7 +789,7 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
 
         if 'Battery' in asset_portfolio:
             battery = asset_portfolio['Battery']['esdl_object']
-            p_battery_w = self.get_power_value_battery_at_index(problem, 0) * 1000
+            p_battery_w = self.get_power_value_battery_at_index_in_w(problem, 0)
             soc_bat = problem.get_value_from_component_at_time_index('soc', 1)
             self.influx_connector.set_time_step_data_point(esdl_id, 'soc_bat', simulation_time, soc_bat)
             self.esdl_entity_parser.set_battery_soc(battery, soc_bat)
@@ -886,7 +886,7 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
 
         return ret_val
 
-    def get_power_value_battery_at_index(self, problem : PortfolioOptimizationProblem, index : int):
+    def get_power_value_battery_at_index_in_w(self, problem : PortfolioOptimizationProblem, index : int):
         p_ch_w = problem.get_value_from_component_at_time_index('p_ch', index) * 1000
         p_bat_use_w = problem.get_value_from_component_at_time_index('p_bat_use', index) * 1000
         p_bat_sell_w = problem.get_value_from_component_at_time_index('p_bat_sell', index) * 1000
