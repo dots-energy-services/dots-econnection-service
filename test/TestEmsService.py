@@ -155,7 +155,7 @@ class TestEmsOptimization(EmsTest):
         gass_consumption_datapoint : SimulaitonDataPoint = next(dp for dp in service.influx_connector.data_points if dp.output_name == "hhp_gass_consumption")
         self.assertGreater(gass_consumption_datapoint.value, 0.0)
 
-    def test_different_assets(self):
+    def test_battery_assets(self):
         test_examples = [
             "5c19dcff-b004-4644-99b9-f42d15a34f3a",  
             "1412f71f-a9d2-4c66-a834-385cf91c3767"
@@ -180,7 +180,7 @@ class TestEmsOptimization(EmsTest):
                 n_time_steps_possible_charge = 3
                 for i in range(0, n_time_steps_possible_charge):
                     time_steps_to_charge_remaining = n_time_steps_possible_charge - i
-                    edemand_param['day_ahead_prices'] = [1.0 for _ in range(time_steps_to_charge_remaining)] + [50.0 + 48 - i for i in range(48 - time_steps_to_charge_remaining)]
+                    edemand_param['day_ahead_prices'] = [1.0 for _ in range(time_steps_to_charge_remaining)] + [5000.0 + 48 - i for i in range(48 - time_steps_to_charge_remaining)]
                     date_time = start_date_time + timedelta(seconds=i*900)
                     time_step = TimeStepInformation(i,96)
                     ret_val = service.calculate_dispatch(edemand_param, date_time, time_step, esdl_id_to_test, energy_system)
