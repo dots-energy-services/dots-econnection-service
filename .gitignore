@@ -161,3 +161,5 @@ cython_debug/
 *.mps
 venv2/
 Helics-3.7.1-msvc2026-win64/
+*.png
+*.csv

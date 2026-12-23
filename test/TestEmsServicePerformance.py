@@ -36,13 +36,8 @@ class TestEmsServicePerformance(EmsTest):
         if not data_points_dispatch:
             raise ValueError("No simulation datapoints with 'dispatch' in their output name")
 
-        data_points_temperature = [
-            data_point for data_point in data_points
-            if "T_" in data_point.output_name
-        ]
-
         output_names = dict.fromkeys(data_point.output_name for data_point in data_points_dispatch)
-        figure, axes = plt.subplots(len(output_names) + 2, 1, figsize=(10, 8))
+        figure, axes = plt.subplots(len(output_names) + 1, 1, figsize=(10, 8))
         to_store_in_csv = {
         }
         for output_name, axis in zip(output_names, axes[:-1]):
@@ -64,36 +59,14 @@ class TestEmsServicePerformance(EmsTest):
             axis.set_ylabel("Value")
             axis.legend()
 
-        temperature_output_names = dict.fromkeys(
-            data_point.output_name for data_point in data_points_temperature
-        )
-        temperature_axis = axes[-2]
-        for output_name in temperature_output_names:
-            output_data_points = [
-                data_point for data_point in data_points_temperature
-                if data_point.output_name == output_name
-            ]
-            values = [data_point.value - 273.15 for data_point in output_data_points]
-            to_store_in_csv[output_name] = values
-            temperature_axis.plot(
-                [data_point.datapoint_time for data_point in output_data_points],
-                values,
-                label=output_name,
-            )
-
         to_store_in_csv["congestion_signal"] = congestion_signal_out
         axes[-1].plot(
             [data_point.datapoint_time for data_point in output_data_points],
             congestion_signal_out,
-            label=output_name),
+            label=output_name)
+        axes[-1].set_title("congestion_signal")
 
         pd.DataFrame(to_store_in_csv).to_csv(Path(__file__).parent / "simulation_dispatch_values.csv", index=False)
-        
-        temperature_axis.set_title("Temperature")
-        temperature_axis.set_xlabel("Time")
-        temperature_axis.set_ylabel("Value")
-        if data_points_temperature:
-            temperature_axis.legend()
         figure.autofmt_xdate()
         figure.tight_layout()
         figure.savefig(Path(__file__).parent / "simulation_dispatch_values.png")
@@ -102,7 +75,7 @@ class TestEmsServicePerformance(EmsTest):
     def test_performance_of_optimization_with_all_assets(self):
         edemand_param = self.get_default_set_params()
         esdl_id_to_test = "5c19dcff-b004-4644-99b9-f42d15a34f3a"
-        energy_system = self.load_esdl_file(str(Path(__file__).parent / 'all-assets.esdl'))
+        energy_system = self.load_esdl_file(str(Path(__file__).parent / 'performance' /  'all-assets.esdl'))
 
         e_demand_object = next(obj for obj in energy_system.eAllContents() if isinstance(obj, esdl.ElectricityDemand))
         e_demand_profile = ParsedTimeSeriesProfile(e_demand_object.port[1].profile[0])
@@ -114,6 +87,7 @@ class TestEmsServicePerformance(EmsTest):
         price_profile = ParsedTimeSeriesProfile(energy_market.marketPrice)
         service = self.init_e_connection_service(energy_system)
         start_date_time = datetime(2024,1,14, 0, 0, 0)
+        store_and_plot_results = False
         congestion_signal_out = []
         random.seed(42)
         for i in range(0, 7*96):
@@ -141,11 +115,12 @@ class TestEmsServicePerformance(EmsTest):
             edemand_param["potential_active_power"] = [0.2 * 7 * val for val in solar_irradiation_slice]
 
             ret_val = service.calculate_dispatch(edemand_param, date_time, time_step, esdl_id_to_test, energy_system)
+            index_to_get = (time_step.current_time_step_number - service.off_set_plan) % service.amount_plan_time_steps
 
-            edemand_param["dhw_temperature"] = [dp.value for dp in service.influx_connector.data_points if dp.output_name == "T_dhw"][-1]
-            edemand_param["buffer_temperature"] = [dp.value for dp in service.influx_connector.data_points if dp.output_name == "T_buffer"][-1]
-            edemand_param["house_temperatures"] = ([dp.value for dp in service.influx_connector.data_points if dp.output_name == "T_in"][-1], [dp.value for dp in service.influx_connector.data_points if dp.output_name == "T_out"][-1])
-            edemand_param["battery_soc"] = [dp.value for dp in service.influx_connector.data_points if dp.output_name == "soc_bat"][-1]
+            edemand_param["dhw_temperature"] = service.optimization_problems[esdl_id_to_test].get_value_from_component_at_time_index('T_dhw', index_to_get + 1)
+            edemand_param["buffer_temperature"] = service.optimization_problems[esdl_id_to_test].get_value_from_component_at_time_index('T_buffer', index_to_get + 1)
+            edemand_param["house_temperatures"] = (service.optimization_problems[esdl_id_to_test].get_value_from_component_at_time_index('T_in', index_to_get + 1), service.optimization_problems[esdl_id_to_test].get_value_from_component_at_time_index('T_out', index_to_get + 1))
+
 
         optimization_solve_time_datapoints = [dp.value for dp in service.influx_connector.data_points if dp.output_name == "optimization_solve_time"]
         op_time_datapoints = sum(optimization_solve_time_datapoints) / len(optimization_solve_time_datapoints)
@@ -158,7 +133,8 @@ class TestEmsServicePerformance(EmsTest):
         self.assertLess(init_time_datapoints, 1.0)
 
         print(f"Total optimization time: {init_time_datapoints + op_time_datapoints} seconds")
-        self.plot_simulation_and_store_dispatch_datapoints(service, congestion_signal_out)
+        if store_and_plot_results:
+            self.plot_simulation_and_store_dispatch_datapoints(service, congestion_signal_out)
 
 
 
