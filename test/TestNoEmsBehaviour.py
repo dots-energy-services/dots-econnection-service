@@ -89,7 +89,8 @@ class TestEmsWithoutOptimization(EmsTest):
                 esdl_id_to_test,
                 energy_system,
             )
-        total_energy_charged_kwh = sum([dp.value for dp in service.influx_connector.data_points if dp.output_name == "active_dispatch_ev"]) / 4000 * 0.95
+        acitve_dispatch_ev_points = [dp.value for dp in service.influx_connector.data_points if dp.output_name == "active_dispatch_ev"]
+        total_energy_charged_kwh = sum(acitve_dispatch_ev_points) / 4000 * 0.95
         self.assertAlmostEqual(total_energy_charged_kwh, 5.0825)
 
     def test_heatpump_without_ems(self):
@@ -146,6 +147,35 @@ class TestEmsWithoutOptimization(EmsTest):
                     self.assertAlmostEqual(round(actual , 0), expected)
             else:
                 self.assertAlmostEqual(round(actual_values, 0), expected_values)
+
+    def test_battery_without_ems(self):
+        test_cases = [
+            52.0,
+            -52.0
+        ]
+        for i in range(0, len(test_cases)):
+            with self.subTest(i=i, params = test_cases[i]):
+                energy_system = self.load_esdl_file(str(Path(__file__).parent / 'without_ems' / 'test-without-ems-battery.esdl'))
+                service = self.init_e_connection_service(energy_system)
+                edemand_param = self.get_default_set_params()
+                edemand_param["active_power"][0] = test_cases[i]
+                esdl_id_to_test = "5c19dcff-b004-4644-99b9-f42d15a34f3a"
+                ret_val = service.calculate_dispatch(
+                    edemand_param,
+                    datetime(2024, 1, 14, 0, 15, 0),
+                    TimeStepInformation(1, 96),
+                    esdl_id_to_test,
+                    energy_system,
+                )
+                expected_outputs = {
+                    "aggregated_active_power": [0.0, 0.0, 0.0],
+                }
+                acitve_dispatch_battery_points = [dp.value for dp in service.influx_connector.data_points if dp.output_name == "active_dispatch_battery"]
+                for output_name, expected_values in expected_outputs.items():
+                    actual_values = ret_val[output_name]
+                    for actual, expected in zip(actual_values, expected_values):
+                        self.assertAlmostEqual(round(actual , 0), expected)
+                self.assertEqual(-1 * acitve_dispatch_battery_points[0], test_cases[i])
 
 
 
