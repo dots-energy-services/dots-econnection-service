@@ -380,7 +380,7 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
 
         # Create problem if there is an EMS
         # If not: set load to the baseload and set all dispatch to 0
-        if congestion_signal > 0 or self._is_prognosis_time(simulation_time):
+        if congestion_signal > 0 or self._is_prognosis_time(simulation_time) or esdl_id not in self.optimization_problems:
             self.off_set_plan = time_step_number.current_time_step_number % self.amount_plan_time_steps
 
         if self.got_ems[esdl_id] and time_step_number.current_time_step_number % self.amount_plan_time_steps == self.off_set_plan:
@@ -823,14 +823,14 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
             self.influx_connector.set_time_step_data_point(esdl_id, 'heat_power_to_house', simulation_time, ret_val["heat_power_to_house"])
             self.influx_connector.set_time_step_data_point(esdl_id, 'active_dispatch_hp', simulation_time, p_hp_w)
 
-            t_buffer = problem.get_value_from_component_at_time_index('T_buffer', index_to_get_prog)
-            t_dhw = problem.get_value_from_component_at_time_index('T_dhw', index_to_get_prog)
-            T_in = problem.get_value_from_component_at_time_index('T_in', index_to_get_prog)
-            T_out = problem.get_value_from_component_at_time_index('T_out', index_to_get_prog)
-            self.influx_connector.set_time_step_data_point(esdl_id, 'T_dhw', simulation_time, t_dhw)
-            self.influx_connector.set_time_step_data_point(esdl_id, 'T_buffer', simulation_time, t_buffer)
-            self.influx_connector.set_time_step_data_point(esdl_id, 'T_in', simulation_time, T_in)
-            self.influx_connector.set_time_step_data_point(esdl_id, 'T_out', simulation_time, T_out)
+            # t_buffer = problem.get_value_from_component_at_time_index('T_buffer', index_to_get_prog)
+            # t_dhw = problem.get_value_from_component_at_time_index('T_dhw', index_to_get_prog)
+            # T_in = problem.get_value_from_component_at_time_index('T_in', index_to_get_prog)
+            # T_out = problem.get_value_from_component_at_time_index('T_out', index_to_get_prog)
+            # self.influx_connector.set_time_step_data_point(esdl_id, 'T_dhw', simulation_time, t_dhw)
+            # self.influx_connector.set_time_step_data_point(esdl_id, 'T_buffer', simulation_time, t_buffer)
+            # self.influx_connector.set_time_step_data_point(esdl_id, 'T_in', simulation_time, T_in)
+            # self.influx_connector.set_time_step_data_point(esdl_id, 'T_out', simulation_time, T_out)
 
         if 'HybridHeatPump' in asset_portfolio:
             p_hhp_w = problem.get_value_from_component_at_time_index('p_hhp', index_to_get) * 1000
@@ -841,10 +841,10 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
             LOGGER.debug(f"Gass burned: {v_gass_m3} m3")
             self.influx_connector.set_time_step_data_point(esdl_id, 'hhp_gass_consumption', simulation_time, v_gass_m3)
 
-            self.influx_connector.set_time_step_data_point(esdl_id, 'T_dhw', simulation_time, t_dhw)
-            self.influx_connector.set_time_step_data_point(esdl_id, 'T_buffer', simulation_time, t_buffer)
-            self.influx_connector.set_time_step_data_point(esdl_id, 'T_in', simulation_time, T_in)
-            self.influx_connector.set_time_step_data_point(esdl_id, 'T_out', simulation_time, T_out)
+            # self.influx_connector.set_time_step_data_point(esdl_id, 'T_dhw', simulation_time, t_dhw)
+            # self.influx_connector.set_time_step_data_point(esdl_id, 'T_buffer', simulation_time, t_buffer)
+            # self.influx_connector.set_time_step_data_point(esdl_id, 'T_in', simulation_time, T_in)
+            # self.influx_connector.set_time_step_data_point(esdl_id, 'T_out', simulation_time, T_out)
 
         if 'EVChargingStation' in asset_portfolio:
             ev = asset_portfolio['EVChargingStation']['esdl_object']
