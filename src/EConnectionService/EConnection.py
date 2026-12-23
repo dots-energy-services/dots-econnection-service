@@ -182,6 +182,8 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
         # Fixed global data, the same for all econnections
         self.optimization_horizon = 48  # number of time steps
         self.round_decimals = 10
+        self.amount_plan_time_steps = 4
+        self.off_set_plan = 0
 
         # Set up econnection specific data
         for esdl_id in self.simulator_configuration.esdl_ids:
@@ -325,11 +327,13 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
         return EmsSchedule(e_demand_schedule, pv_schedule, hp_schedule, ev_schedule, battery_schedule)
 
 
-    def get_return_values_ems(self, esdl_id : EsdlId, simulation_time : datetime, problem : PortfolioOptimizationProblem):
-        ret_val = self.store_and_get_current_state_variables_optimization_problem(problem, esdl_id, simulation_time)
+    def get_return_values_ems(self, esdl_id : EsdlId, simulation_time : datetime, problem : PortfolioOptimizationProblem, time_step_number : TimeStepInformation):
+        index_to_get = (time_step_number.current_time_step_number - self.off_set_plan) % self.amount_plan_time_steps
+        ret_val = self.store_and_get_current_state_variables_optimization_problem(problem, esdl_id, simulation_time, index_to_get)
         schedule = self.get_ems_schedule(problem, esdl_id)
-        self.append_power_values(esdl_id, simulation_time, ret_val, schedule, 0)
-
+        self.append_power_values(esdl_id, simulation_time, ret_val, schedule, index_to_get)
+        if self.is_variable_peak_tariff:
+            self.peak_costs[esdl_id] = problem.get_value_from_component_at_time_index('peak_costs', index_to_get)
         return ret_val
 
     def append_power_values(self, esdl_id : EsdlId, simulation_time : datetime, ret_val : dict, schedule : EmsSchedule, index_to_start : int):
@@ -350,6 +354,9 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
         else:
             ret_val['prognosis_aggregated_active_power'] = []
             ret_val['prognosis_aggregated_reactive_power'] = []
+
+    def _is_prognosis_time(self, simulation_time : datetime):
+        return (simulation_time.hour == 0 or simulation_time.hour == 12) and simulation_time.minute == 0
 
     def calculate_dispatch(self,
                            param_dict: dict,
@@ -373,22 +380,24 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
 
         # Create problem if there is an EMS
         # If not: set load to the baseload and set all dispatch to 0
-        if self.got_ems[esdl_id]:
+        if congestion_signal > 0 or self._is_prognosis_time(simulation_time) or esdl_id not in self.optimization_problems:
+            self.off_set_plan = time_step_number.current_time_step_number % self.amount_plan_time_steps
+
+        if self.got_ems[esdl_id] and time_step_number.current_time_step_number % self.amount_plan_time_steps == self.off_set_plan:
             problem = self.create_portfolio_optimization_problem(scaled_param_dict, time_step_number, esdl_id, congestion_signal, simulation_time)
 
             # Solve problem
-            problem.solve(mip_gap=0.01)  # mip_gap=0.07
+            time_to_solve, time_to_init = problem.solve(mip_gap=0.01)
+            LOGGER.info(f"Time to solve: {time_to_solve} seconds")
+            self.influx_connector.set_time_step_data_point(esdl_id, "optimization_solve_time", simulation_time, time_to_solve)
+            self.influx_connector.set_time_step_data_point(esdl_id, "optimization_init_time", simulation_time, time_to_init)
             LOGGER.info("Optimization problem solved")
 
-            # Get peak tariff if necessary
-            if self.is_variable_peak_tariff:
-                self.peak_costs[esdl_id] = problem.get_first_value_from_component('peak_costs')
 
-            # Get results
-            ret_val = self.get_return_values_ems(esdl_id, simulation_time, problem)
-        else:
+        if self.got_ems[esdl_id]:
+            ret_val = self.get_return_values_ems(esdl_id, simulation_time, self.optimization_problems[esdl_id], time_step_number)
+        else: 
             ret_val = self.get_return_values_no_ems(param_dict, esdl_id, simulation_time, time_step_number)
-
         # Store results
         self.store_power_values(ret_val, simulation_time, esdl_id)
 
@@ -413,18 +422,16 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
 
         time_step_nr = time_step_number.current_time_step_number
         asset_portfolio = self.asset_portfolios[esdl_id]
+        time_params = {'n_steps': self.optimization_horizon,
+                       'dt': self.ems_time_step_seconds,
+                       'time_step_nr': time_step_nr}
 
         if esdl_id not in self.optimization_problems:
-            problem = PortfolioOptimizationProblem(self.esdl_entity_parser, self.optimization_horizon)
+            problem = PortfolioOptimizationProblem(self.esdl_entity_parser, self.optimization_horizon, time_params)
             self.optimization_problems[esdl_id] = problem
 
         # init problem
         problem = self.optimization_problems[esdl_id]
-        problem.init_problem()
-        time_params = {'n_steps': self.optimization_horizon,
-                       'dt': self.ems_time_step_seconds,
-                       'time_step_nr': time_step_nr}
-        problem.create_time(time_params)
 
         # Add asset specific components
         if 'ElectricityDemand' in asset_portfolio:
@@ -487,7 +494,7 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
         if 'EVChargingStation' in asset_portfolio:
             ev_charging_station = asset_portfolio['EVChargingStation']['esdl_object']
             ev_params = self.esdl_entity_parser.get_ev_parameters(ev_charging_station, self.simulator_configuration.start_time, self.simulator_configuration.simulation_duration_in_seconds, self.ems_time_step_seconds, time_step_number)
-            problem.create_ev_charging_station(ev_params)
+            problem.create_ev_charging_station(ev_params, time_step_number.current_time_step_number)
 
         # Create energy balance constraints, grid tariff constraints and the objective function
         da_slice = get_single_param_with_name(param_dict, 'day_ahead_prices')
@@ -778,61 +785,77 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
         dhw_demand_kws = current_hw_demand_l_per_s * heat_capacity_water * (heat_pump_params.dhw_temp_set - heat_pump_params.dhw_temp_tap)
         return dhw_demand_kws
 
-    def store_and_get_current_state_variables_optimization_problem(self, problem: PortfolioOptimizationProblem, esdl_id: EsdlId, simulation_time : datetime):
+    def store_and_get_current_state_variables_optimization_problem(self, problem: PortfolioOptimizationProblem, esdl_id: EsdlId, simulation_time : datetime, index_to_get : int):
 
         ret_val = { 'heat_power_to_tank_dhw': 0.0, 'heat_power_to_buffer': 0.0,
                    'heat_power_to_dhw': 0.0, 'heat_power_to_house': 0.0, 'heat_power_to_buffer_hhp': 0.0,
                    'heat_power_to_house_hhp': 0.0}
         asset_portfolio = self.asset_portfolios[esdl_id]
 
+        index_to_get_prog = index_to_get + 1
+
         if 'ElectricityDemand' in asset_portfolio:
-            p_edemand_w = problem.get_model_parameter_value('p_edemand') * 1000
+            p_edemand_w = problem.get_model_parameter_value('p_edemand', index_to_get) * 1000
             self.influx_connector.set_time_step_data_point(esdl_id, 'active_dispatch_baseload', simulation_time, p_edemand_w)
 
         if 'PVInstallation' in asset_portfolio:
-            p_pv = self.get_power_value_pv_at_index(problem, 0)
+            p_pv = self.get_power_value_pv_at_index(problem, index_to_get)
             self.influx_connector.set_time_step_data_point(esdl_id, 'active_dispatch_pv', simulation_time, p_pv)
 
         if 'Battery' in asset_portfolio:
             battery = asset_portfolio['Battery']['esdl_object']
-            p_battery_w = self.get_power_value_battery_at_index_in_w(problem, 0)
-            soc_bat = problem.get_value_from_component_at_time_index('soc', 1)
+            p_battery_w = self.get_power_value_battery_at_index_in_w(problem, index_to_get)
+            soc_bat = problem.get_value_from_component_at_time_index('soc', index_to_get_prog)
             self.influx_connector.set_time_step_data_point(esdl_id, 'soc_bat', simulation_time, soc_bat)
             self.esdl_entity_parser.set_battery_soc(battery, soc_bat)
             self.influx_connector.set_time_step_data_point(esdl_id, 'active_dispatch_battery', simulation_time, p_battery_w)
 
         if 'HeatPump' in asset_portfolio:
-            ret_val["heat_power_to_tank_dhw"] = problem.get_first_value_from_component('Q_to_dhw_tank') * 1000
-            heat_element = problem.get_first_value_from_component('z_element_on') * problem.get_model_scalar_value('Q_element') * 1000
+            ret_val["heat_power_to_tank_dhw"] = problem.get_value_from_component_at_time_index('Q_to_dhw_tank', index_to_get) * 1000
+            heat_element = problem.get_value_from_component_at_time_index('z_element_on', index_to_get) * problem.get_model_scalar_value('Q_element') * 1000
             ret_val["heat_power_to_tank_dhw"] += heat_element
-            ret_val["heat_power_to_buffer"] = problem.get_first_value_from_component('Q_to_buffer') * 1000
-            ret_val["heat_power_to_dhw"] = problem.get_model_parameter_value('Q_to_dhw') * 1000
-            ret_val["heat_power_to_house"] = problem.get_first_value_from_component('Q_to_house') * 1000
+            ret_val["heat_power_to_buffer"] = problem.get_value_from_component_at_time_index('Q_to_buffer', index_to_get) * 1000
+            ret_val["heat_power_to_dhw"] = problem.get_model_parameter_value('Q_to_dhw', index_to_get) * 1000
+            ret_val["heat_power_to_house"] = problem.get_value_from_component_at_time_index('Q_to_house', index_to_get) * 1000
             
-            p_hp_w = problem.get_first_value_from_component('p_hp') * 1000
+            p_hp_w = problem.get_value_from_component_at_time_index('p_hp', index_to_get) * 1000
             self.influx_connector.set_time_step_data_point(esdl_id, 'heat_power_to_dhw', simulation_time, ret_val["heat_power_to_dhw"])
             self.influx_connector.set_time_step_data_point(esdl_id, 'heat_power_to_house', simulation_time, ret_val["heat_power_to_house"])
             self.influx_connector.set_time_step_data_point(esdl_id, 'active_dispatch_hp', simulation_time, p_hp_w)
 
+            # t_buffer = problem.get_value_from_component_at_time_index('T_buffer', index_to_get_prog)
+            # t_dhw = problem.get_value_from_component_at_time_index('T_dhw', index_to_get_prog)
+            # T_in = problem.get_value_from_component_at_time_index('T_in', index_to_get_prog)
+            # T_out = problem.get_value_from_component_at_time_index('T_out', index_to_get_prog)
+            # self.influx_connector.set_time_step_data_point(esdl_id, 'T_dhw', simulation_time, t_dhw)
+            # self.influx_connector.set_time_step_data_point(esdl_id, 'T_buffer', simulation_time, t_buffer)
+            # self.influx_connector.set_time_step_data_point(esdl_id, 'T_in', simulation_time, T_in)
+            # self.influx_connector.set_time_step_data_point(esdl_id, 'T_out', simulation_time, T_out)
+
         if 'HybridHeatPump' in asset_portfolio:
-            p_hhp_w = problem.get_first_value_from_component('p_hhp') * 1000
-            ret_val["heat_power_to_buffer_hhp"] = problem.get_first_value_from_component('Q_to_buffer') * 1000
-            ret_val["heat_power_to_house_hhp"] = problem.get_first_value_from_component('Q_to_house') * 1000
+            p_hhp_w = problem.get_value_from_component_at_time_index('p_hhp', index_to_get) * 1000
+            ret_val["heat_power_to_buffer_hhp"] = problem.get_value_from_component_at_time_index('Q_to_buffer', index_to_get) * 1000
+            ret_val["heat_power_to_house_hhp"] = problem.get_value_from_component_at_time_index('Q_to_house', index_to_get) * 1000
             self.influx_connector.set_time_step_data_point(esdl_id, 'active_dispatch_hhp', simulation_time, p_hhp_w)
-            v_gass_m3 = problem.get_first_value_from_component('v_gass_m3')
+            v_gass_m3 = problem.get_value_from_component_at_time_index('v_gass_m3', index_to_get)
             LOGGER.debug(f"Gass burned: {v_gass_m3} m3")
             self.influx_connector.set_time_step_data_point(esdl_id, 'hhp_gass_consumption', simulation_time, v_gass_m3)
 
+            # self.influx_connector.set_time_step_data_point(esdl_id, 'T_dhw', simulation_time, t_dhw)
+            # self.influx_connector.set_time_step_data_point(esdl_id, 'T_buffer', simulation_time, t_buffer)
+            # self.influx_connector.set_time_step_data_point(esdl_id, 'T_in', simulation_time, T_in)
+            # self.influx_connector.set_time_step_data_point(esdl_id, 'T_out', simulation_time, T_out)
+
         if 'EVChargingStation' in asset_portfolio:
             ev = asset_portfolio['EVChargingStation']['esdl_object']
-            soc_ev = problem.get_value_from_component_at_time_index('soc_ev', 1)
+            soc_ev = problem.get_value_from_component_at_time_index('soc_ev', index_to_get + 1)
             self.influx_connector.set_time_step_data_point(esdl_id, 'soc_ev', simulation_time, soc_ev)
             self.esdl_entity_parser.set_soc_ev(ev, soc_ev)
-            p_ev_w = self.get_power_value_ev_at_index(problem, 0)
+            p_ev_w = self.get_power_value_ev_at_index(problem, index_to_get)
             self.influx_connector.set_time_step_data_point(esdl_id, 'active_dispatch_ev', simulation_time, p_ev_w)
 
-        buy_costs = problem.get_first_value_from_component('buy_costs')
-        sell_rev = problem.get_first_value_from_component('sell_rev')
+        buy_costs = problem.get_value_from_component_at_time_index('buy_costs', index_to_get)
+        sell_rev = problem.get_value_from_component_at_time_index('sell_rev', index_to_get)
         LOGGER.info(f"Costs of buying: {buy_costs}")
         LOGGER.info(f"Profit from selling: {sell_rev}")
         total_costs_excluding_grid_tariffs = buy_costs - sell_rev
