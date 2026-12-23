@@ -727,7 +727,7 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
         battery_params = self.esdl_entity_parser.get_battery_parameters(battery)
         franction_of_hour = self.ems_time_step_seconds/3600
         max_amount_to_charge_kwh = franction_of_hour * battery_params.charge_efficiency * battery_params.max_charge_rate_kw
-        max_amount_to_discharge_kwh = franction_of_hour * battery_params.discharge_efficiency * battery_params.max_charge_rate_kw
+        max_amount_to_discharge_kwh = franction_of_hour * battery_params.discharge_efficiency * battery_params.max_discharge_rate_kw
         current_soc = battery_params.current_soc_kwh
         p_bat_vals = []
         soc_bat = [current_soc]
@@ -737,20 +737,20 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
             if current_soc + max_amount_to_charge_kwh > battery_params.capacity_kwh:
                 current_max_amount_to_charge_kwh = battery_params.capacity_kwh - current_soc
             if current_soc - max_amount_to_discharge_kwh < 0:
-                current_max_amount_to_discharge_kwh = -current_soc
+                current_max_amount_to_discharge_kwh = current_soc
 
             max_amount_to_charge_kw = current_max_amount_to_charge_kwh / (franction_of_hour *  battery_params.charge_efficiency)
             max_amount_to_discharge_kw = current_max_amount_to_discharge_kwh / (franction_of_hour *  battery_params.discharge_efficiency)
             if total_active_power > 0:
-                p_bat = min(max_amount_to_charge_kw, total_active_power)
+                p_bat = -min(max_amount_to_discharge_kw, total_active_power)
                 current_soc += p_bat * franction_of_hour * battery_params.charge_efficiency
             if total_active_power < 0:
-                p_bat = min(abs(total_active_power), max_amount_to_discharge_kw)
+                p_bat = min(abs(total_active_power), max_amount_to_charge_kw)
                 current_soc += p_bat * franction_of_hour * battery_params.discharge_efficiency
             if total_active_power == 0:
                 p_bat = 0.0
 
-            p_bat_vals.append(float(p_bat))
+            p_bat_vals.append(float(1000 * p_bat))
             soc_bat.append(float(current_soc))
 
         return p_bat_vals, soc_bat
