@@ -608,7 +608,7 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
 
         if 'Battery' in asset_portfolio:
             battery = asset_portfolio['Battery']['esdl_object']
-            self.influx_connector.set_time_step_data_point(esdl_id, 'active_power_to_charge', simulation_time, schedule.batt_schedule[index_to_store])
+            self.influx_connector.set_time_step_data_point(esdl_id, 'active_dispatch_battery', simulation_time, schedule.batt_schedule[index_to_store])
             self.influx_connector.set_time_step_data_point(esdl_id, 'soc_bat', simulation_time, schedule.batt_soc_schedule[index_to_store + 1])
             self.esdl_entity_parser.set_battery_soc(battery, schedule.batt_soc_schedule[index_to_store + 1])
 
