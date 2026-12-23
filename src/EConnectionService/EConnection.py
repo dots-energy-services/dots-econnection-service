@@ -322,15 +322,15 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
     def get_return_values_ems(self, esdl_id : EsdlId, simulation_time : datetime, problem : PortfolioOptimizationProblem):
         ret_val = self.store_and_get_current_state_variables_optimization_problem(problem, esdl_id, simulation_time)
         schedule = self.get_ems_schedule(problem)
-        self.append_power_values(esdl_id, simulation_time, ret_val, schedule)
+        self.append_power_values(esdl_id, simulation_time, ret_val, schedule, 0)
 
         return ret_val
 
-    def append_power_values(self, esdl_id : EsdlId, simulation_time : datetime, ret_val : dict, schedule : EmsSchedule):
-        power_values_at_index = self.get_total_active_and_reactive_power_values_from_schedule(schedule, esdl_id, 0)
+    def append_power_values(self, esdl_id : EsdlId, simulation_time : datetime, ret_val : dict, schedule : EmsSchedule, index_to_start : int):
+        power_values_at_index = self.get_total_active_and_reactive_power_values_from_schedule(schedule, esdl_id, index_to_start)
         ret_val['aggregated_active_power'] = power_values_at_index['aggregated_active_power']
         ret_val['aggregated_reactive_power'] = power_values_at_index['aggregated_reactive_power']
-        power_values_at_index = self.get_total_active_and_reactive_power_values_from_schedule(schedule, esdl_id, 1)
+        power_values_at_index = self.get_total_active_and_reactive_power_values_from_schedule(schedule, esdl_id, index_to_start + 1)
         ret_val['predicted_aggregated_active_power'] = power_values_at_index['aggregated_reactive_power']
         ret_val['predicted_aggregated_reactive_power'] = power_values_at_index['aggregated_reactive_power']
         # if (simulation_time.hour == 0 or simulation_time.hour == 12) and simulation_time.minute == 0:
@@ -621,7 +621,7 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
             self.no_ems_schedules[esdl_id] = schedule
 
         ret_val = self.store_and_get_current_state_variables_no_ems(param_dict, esdl_id, current_time, schedule)
-        self.append_power_values(esdl_id, current_time, ret_val, schedule)
+        self.append_power_values(esdl_id, current_time, ret_val, schedule, schedule.index_to_pick)
 
         schedule.index_to_pick += 1
         return ret_val
