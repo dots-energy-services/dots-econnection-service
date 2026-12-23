@@ -455,12 +455,12 @@ class PortfolioOptimizationProblem:
 
             self.model.con_hp_ch_min_dhw = pyo.Constraint(
                 self.model.time_index_p, rule=lambda m, t:
-                m.Q_to_buffer[t] >= m.min_rel_heat * m.Q_nom
+                m.Q_to_buffer[t] >= m.min_rel_heat * m.Q_nom * m.z_on_sh[t]
             )
 
             self.model.con_hp_ch_max = pyo.Constraint(
                 self.model.time_index_p, rule=lambda m, t:
-                m.Q_to_buffer[t] + m.Q_to_dhw_tank[t] <= m.Q_nom * m.z_on_sh[t]
+                m.Q_to_buffer[t] + m.Q_to_dhw_tank[t] <= m.Q_nom
             )
 
             self.model.con_dhw_temp_min = pyo.Constraint(
@@ -786,7 +786,7 @@ class PortfolioOptimizationProblem:
         if isinstance(component, IndexedParam):
             for i, val in enumerate(component.values()):
                 if i == at_time_index:
-                    return pyo.value(val)
+                    return float(pyo.value(val))
         else:
             raise TypeError(f'Component {name} should be IndexedVar or IndexedParam')
         
