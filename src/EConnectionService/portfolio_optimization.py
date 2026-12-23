@@ -227,6 +227,13 @@ class PortfolioOptimizationProblem:
 
         parameters = self.esdl_entity_parser.get_battery_parameters(battery)
 
+        LOGGER.debug(f"Battery current soc: {parameters.current_soc_kwh}")
+        LOGGER.debug(f"Battery max charge rate: {parameters.max_charge_rate_kw}")
+        LOGGER.debug(f"Battery max discharge rate: {parameters.max_discharge_rate_kw}")
+        LOGGER.debug(f"Battery charge eff: {parameters.charge_efficiency}")
+        LOGGER.debug(f"Battery discharge eff: {parameters.discharge_efficiency}")
+        LOGGER.debug(f"Battery max soc: {parameters.capacity_kwh}")
+
         # Parameters
         self.model.capacity = pyo.Param(within=pyo.NonNegativeReals, initialize=parameters.capacity_kwh)
         self.model.init_soc = pyo.Param(within=pyo.NonNegativeReals, initialize=parameters.current_soc_kwh)
@@ -760,7 +767,6 @@ class PortfolioOptimizationProblem:
         if isinstance(component, IndexedParam):
             for i, val in enumerate(component.values()):
                 if i == at_time_index:
-                    LOGGER.info(f"Parameter {name} from model has value: {val}")
                     return pyo.value(val)
         else:
             raise TypeError(f'Component {name} should be IndexedVar or IndexedParam')

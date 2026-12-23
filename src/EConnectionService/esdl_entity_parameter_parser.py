@@ -354,9 +354,11 @@ class EsdlEntityParameterParser:
             )
         return self._battery_cache[key]
 
-    def set_battery_soc(self, battery: esdl.Battery, soc_bat : float):
+    def set_battery_soc(self, battery: esdl.Battery, soc_bat_kwh : float):
         eps = 1.0e-3
-        soc_to_set = 0.0 if -eps < soc_bat < 0 else soc_bat
+        capacity = self._battery_cache[battery.id].capacity_kwh
+        soc_to_set = 0.0 if -eps < soc_bat_kwh < 0 else soc_bat_kwh
+        soc_to_set = capacity if capacity < soc_to_set < capacity + eps else soc_to_set
         self._battery_cache[battery.id].current_soc_kwh = soc_to_set
     
     def get_capacity_from_econnection(self, econnection: esdl.EConnection) -> float:

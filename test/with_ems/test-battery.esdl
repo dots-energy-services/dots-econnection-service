@@ -136,30 +136,21 @@
         </asset>
         <asset xsi:type="esdl:ElectricityNetwork" originalIdInSource="121" id="c28959bd-bf23-4ffa-95b8-05d568c39a07" name="PhasegridHome12_1_Ph1">
           <port xsi:type="esdl:InPort" name="In" id="05f04a39-15bb-44f9-b263-f0bdab53477a" connectedTo="7d7dc2f5-3d43-4a97-b203-9b6876a07dde"/>
-          <port xsi:type="esdl:InPort" id="0231af3f-9288-49c8-82e1-a933e5f2e193" connectedTo="ce79f70e-db9e-4065-ad61-f38d9b2c9c52"/>
           <port xsi:type="esdl:OutPort" id="66ab28c1-ba54-4753-88e3-1dde2c7ffa0a" connectedTo="7263356f-bfbd-4cde-baac-50de280e087a"/>
           <port xsi:type="esdl:OutPort" id="a26b7367-4d67-4f6d-82fc-f47a524c3a22" name="Out" connectedTo="016c2493-74f7-49d9-9fe2-82d4e83bb37b"/>
           <geometry xsi:type="esdl:Point" lat="360.0" lon="236.0" CRS="Simple"/>
         </asset>
         <asset xsi:type="esdl:ElectricityNetwork" originalIdInSource="121" id="468c15cb-ee57-4f59-a00a-e1757659c2d1" name="PhasegridHome12_1_Ph2">
           <port xsi:type="esdl:InPort" name="In" id="f4563fd2-ac87-4284-9bbb-fccd81eceb69" connectedTo="d808123d-0e2e-4715-81ad-de8f4fe667b7"/>
-          <port xsi:type="esdl:InPort" id="bb04703a-cb71-4978-abc7-6704a7ca59c6" connectedTo="8f39013f-ade8-4bc6-a0aa-5006d19348ba"/>
           <port xsi:type="esdl:OutPort" id="7f51c42d-9c0c-46f0-a526-b8f1a1b29e99" connectedTo="bc72779f-02cc-447d-8ac5-c90b2fa8bdc0"/>
           <port xsi:type="esdl:OutPort" id="1153aa02-579e-45b7-9da4-77f81b208e9f" name="Out" connectedTo="016c2493-74f7-49d9-9fe2-82d4e83bb37b"/>
           <geometry xsi:type="esdl:Point" lat="260.0" lon="236.0" CRS="Simple"/>
         </asset>
         <asset xsi:type="esdl:ElectricityNetwork" originalIdInSource="121" id="a445d77d-ad92-4a98-9627-6648028b434f" name="PhasegridHome12_1_Ph3">
           <port xsi:type="esdl:InPort" name="In" id="55c3e911-94fa-4476-80d7-1b8fc42e3993" connectedTo="169021e4-4d90-4d42-af6d-e17bc5a1b171"/>
-          <port xsi:type="esdl:InPort" id="02b7b5de-21be-41a7-ad0b-6fa32a63d605" connectedTo="0e9aaa9b-f9ea-4b69-9608-5a257bbdb69b"/>
           <port xsi:type="esdl:OutPort" id="b4cc61f9-c5d3-461b-b6d7-9a070ebff7b0" connectedTo="34505a52-eedd-45fe-8461-7a76d957bc62"/>
           <port xsi:type="esdl:OutPort" id="8e612344-b03e-4bf5-a21d-a804c537d7d8" name="Out" connectedTo="016c2493-74f7-49d9-9fe2-82d4e83bb37b"/>
           <geometry xsi:type="esdl:Point" lat="160.0" lon="236.0" CRS="Simple"/>
-        </asset>
-        <asset xsi:type="esdl:PVInstallation" id="d0ce1c51-5f5d-4c4c-a0c7-8673e5089a91" name="pv_Home1" surfaceArea="7" power="1400.0" powerFactor="1.0" panelEfficiency="0.2" angle="27" orientation="270">
-          <geometry xsi:type="esdl:Point" lat="51.532534" lon="3.882267"/>
-          <port xsi:type="esdl:OutPort" id="ce79f70e-db9e-4065-ad61-f38d9b2c9c52" connectedTo="0231af3f-9288-49c8-82e1-a933e5f2e193"/>
-          <port xsi:type="esdl:OutPort" id="8f39013f-ade8-4bc6-a0aa-5006d19348ba" connectedTo="bb04703a-cb71-4978-abc7-6704a7ca59c6"/>
-          <port xsi:type="esdl:OutPort" id="0e9aaa9b-f9ea-4b69-9608-5a257bbdb69b" connectedTo="02b7b5de-21be-41a7-ad0b-6fa32a63d605"/>
         </asset>
         <asset xsi:type="esdl:Battery" id="0d0f8ed8-8491-4927-8c06-597fd662aa25" name="battery_Home1" capacity="69004650.2155121" chargeEfficiency="0.9" dischargeEfficiency="0.9" fillLevel="0.47736567953093245" maxChargeRate="4791.989598299451" maxDischargeRate="4791.989598299451" powerFactor="1.0">
           <port xsi:type="esdl:InPort" id="7263356f-bfbd-4cde-baac-50de280e087a" connectedTo="66ab28c1-ba54-4753-88e3-1dde2c7ffa0a"/>
@@ -188,30 +179,21 @@
         </asset>
         <asset xsi:type="esdl:ElectricityNetwork" originalIdInSource="621" id="bef2a2e2-ca85-4ab7-a492-ddc94d3b4dab" name="PhasegridHome62_1_Ph1">
           <port xsi:type="esdl:InPort" name="In" id="8af45acc-0bfa-45aa-98ef-a436301d3ca9" connectedTo="b400edd0-1d39-4c9b-aca1-9f6b01a9342a"/>
-          <port xsi:type="esdl:InPort" id="0caef4b5-5af4-4e0a-a34c-0ce3762f52d8" connectedTo="d2fa9079-15de-4f20-9a21-113dcfa4e4e7"/>
           <port xsi:type="esdl:OutPort" id="ef9975b9-e9fe-444e-ba6d-4792260dc333" connectedTo="62fd2a6d-946a-42fa-bd8c-9766d8a518b5"/>
           <port xsi:type="esdl:OutPort" id="1e3fca48-2876-4ebc-945c-915633648872" name="Out" connectedTo="f8050062-9b37-4aa0-8339-cf842dbf1e52"/>
           <geometry xsi:type="esdl:Point" lat="360.0" lon="236.0" CRS="Simple"/>
         </asset>
         <asset xsi:type="esdl:ElectricityNetwork" originalIdInSource="621" id="7b4c0e86-9e8d-4c17-8794-2e9aa92f17ed" name="PhasegridHome62_1_Ph2">
           <port xsi:type="esdl:InPort" name="In" id="bb995f63-cefc-4f99-8a40-1f4a679e0687" connectedTo="746f89bc-4da9-40d0-bd3b-95c715badc7a"/>
-          <port xsi:type="esdl:InPort" id="3ad2dc04-398a-4ccb-bd71-7dcd244fe4e6" connectedTo="cfaa0ce1-1d2b-490d-88d3-144770848cbd"/>
           <port xsi:type="esdl:OutPort" id="d0b8ba5c-c7ad-493f-ba3e-10a051bb8378" connectedTo="463c6d3a-a151-4adc-97eb-154718bafe0a"/>
           <port xsi:type="esdl:OutPort" id="54a8ebd5-1892-4a02-9284-a9a214654200" name="Out" connectedTo="f8050062-9b37-4aa0-8339-cf842dbf1e52"/>
           <geometry xsi:type="esdl:Point" lat="260.0" lon="236.0" CRS="Simple"/>
         </asset>
         <asset xsi:type="esdl:ElectricityNetwork" originalIdInSource="621" id="0fcfa59c-8f03-487e-b6fd-ccd18c4e4fb5" name="PhasegridHome62_1_Ph3">
           <port xsi:type="esdl:InPort" name="In" id="ca33f923-0ae7-4c6e-8641-1b0f7eacbe94" connectedTo="10c97337-68aa-44d0-a54a-73365cee3de6"/>
-          <port xsi:type="esdl:InPort" id="e8aa734d-c805-4f8d-be2f-ce60576db15b" connectedTo="9a300e90-9ab3-4ebb-9c1c-2b0a79452a95"/>
           <port xsi:type="esdl:OutPort" id="552878a9-1dc0-40ae-8697-7d9668f00fe8" connectedTo="afd58132-d4c1-4957-8b78-0c4881946aef"/>
           <port xsi:type="esdl:OutPort" id="c45daad6-bba2-4bcd-aad1-70834f9ef47e" name="Out" connectedTo="f8050062-9b37-4aa0-8339-cf842dbf1e52"/>
           <geometry xsi:type="esdl:Point" lat="160.0" lon="236.0" CRS="Simple"/>
-        </asset>
-        <asset xsi:type="esdl:PVInstallation" id="32d807ba-a099-4ca0-9880-1c0a76ade78b" name="pv_Home2" surfaceArea="10" power="2000.0" powerFactor="1.0" panelEfficiency="0.2" angle="23" orientation="90">
-          <geometry xsi:type="esdl:Point" lat="51.532534" lon="3.882267"/>
-          <port xsi:type="esdl:OutPort" id="d2fa9079-15de-4f20-9a21-113dcfa4e4e7" connectedTo="0caef4b5-5af4-4e0a-a34c-0ce3762f52d8"/>
-          <port xsi:type="esdl:OutPort" id="cfaa0ce1-1d2b-490d-88d3-144770848cbd" connectedTo="3ad2dc04-398a-4ccb-bd71-7dcd244fe4e6"/>
-          <port xsi:type="esdl:OutPort" id="9a300e90-9ab3-4ebb-9c1c-2b0a79452a95" connectedTo="e8aa734d-c805-4f8d-be2f-ce60576db15b"/>
         </asset>
         <asset xsi:type="esdl:Battery" id="d2869d2b-a9df-4793-b0c7-6c9fb84c9406" name="battery_Home2" capacity="62769534.048432924" chargeEfficiency="0.9" dischargeEfficiency="0.9" fillLevel="0.4418103872519473" maxChargeRate="4358.995420030064" maxDischargeRate="4358.995420030064" powerFactor="1.0">
           <port xsi:type="esdl:InPort" id="62fd2a6d-946a-42fa-bd8c-9766d8a518b5" connectedTo="ef9975b9-e9fe-444e-ba6d-4792260dc333"/>
