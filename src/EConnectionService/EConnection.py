@@ -616,7 +616,7 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
 
     def get_return_values_no_ems(self, param_dict: dict, esdl_id: str, current_time : datetime, time_step_number : TimeStepInformation):
         schedule = self.no_ems_schedules.get(esdl_id, None)
-        if ((current_time.hour == 0 or current_time.hour == 12) and current_time.minute == 0) or schedule is None or schedule.index_to_pick == self.optimization_horizon:
+        if ((current_time.hour == 0 or current_time.hour == 12) and current_time.minute == 0) or schedule is None or schedule.index_to_pick == self.optimization_horizon - 1:
             schedule = self.get_schedule_no_ems(param_dict, esdl_id, current_time, time_step_number, self.optimization_horizon)
             self.no_ems_schedules[esdl_id] = schedule
 
