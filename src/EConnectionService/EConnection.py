@@ -731,7 +731,7 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
         current_soc = battery_params.current_soc_kwh
         p_bat_vals = []
         soc_bat = [current_soc]
-        for total_active_power in total_active_powers:
+        for total_active_power_w in total_active_powers:
             current_max_amount_to_charge_kwh = max_amount_to_charge_kwh
             current_max_amount_to_discharge_kwh = max_amount_to_discharge_kwh
             if current_soc + max_amount_to_charge_kwh > battery_params.capacity_kwh:
@@ -739,18 +739,18 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
             if current_soc - max_amount_to_discharge_kwh < 0:
                 current_max_amount_to_discharge_kwh = current_soc
 
-            max_amount_to_charge_kw = current_max_amount_to_charge_kwh / (franction_of_hour *  battery_params.charge_efficiency)
-            max_amount_to_discharge_kw = current_max_amount_to_discharge_kwh / (franction_of_hour *  battery_params.discharge_efficiency)
-            if total_active_power > 0:
-                p_bat = -min(max_amount_to_discharge_kw, total_active_power)
-                current_soc += p_bat * franction_of_hour * battery_params.charge_efficiency
-            if total_active_power < 0:
-                p_bat = min(abs(total_active_power), max_amount_to_charge_kw)
-                current_soc += p_bat * franction_of_hour * battery_params.discharge_efficiency
-            if total_active_power == 0:
+            max_amount_to_charge_w = (current_max_amount_to_charge_kwh / (franction_of_hour *  battery_params.charge_efficiency)) * 1000
+            max_amount_to_discharge_w = (current_max_amount_to_discharge_kwh / (franction_of_hour *  battery_params.discharge_efficiency)) * 1000
+            if total_active_power_w > 0:
+                p_bat = -min(max_amount_to_discharge_w, total_active_power_w)
+                current_soc += (p_bat * franction_of_hour * battery_params.charge_efficiency) / 1000
+            if total_active_power_w < 0:
+                p_bat = min(abs(total_active_power_w), max_amount_to_charge_w)
+                current_soc += (p_bat * franction_of_hour * battery_params.discharge_efficiency) / 1000
+            if total_active_power_w == 0:
                 p_bat = 0.0
 
-            p_bat_vals.append(float(1000 * p_bat))
+            p_bat_vals.append(float(p_bat))
             soc_bat.append(float(current_soc))
 
         return p_bat_vals, soc_bat

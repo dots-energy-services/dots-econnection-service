@@ -350,7 +350,7 @@ class EsdlEntityParameterParser:
                 max_charge_rate_kw=battery.maxChargeRate * 0.001,
                 max_discharge_rate_kw=battery.maxDischargeRate * 0.001,
                 capacity_kwh=battery.capacity / 3.6e6,
-                current_soc_kwh = (battery.fillLevel/100 * battery.capacity)/3.6e6
+                current_soc_kwh = (battery.fillLevel * battery.capacity)/3.6e6
             )
         return self._battery_cache[key]
 
