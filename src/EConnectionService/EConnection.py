@@ -311,7 +311,7 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
         return phases
 
     def get_ems_schedule(self, problem : PortfolioOptimizationProblem):
-        e_demand_schedule = [problem.get_model_parameter_value('p_edemand', i) for i in range(self.optimization_horizon)]
+        e_demand_schedule = [problem.get_model_parameter_value('p_edemand', i) * 1000 for i in range(self.optimization_horizon)]
         pv_schedule = [self.get_power_value_pv_at_index(problem, i) for i in range(self.optimization_horizon)]
         ev_schedule = [self.get_power_value_ev_at_index(problem, i) for i in range(self.optimization_horizon)]
         hp_schedule = [problem.get_value_from_component_at_time_index('p_hhp', i) * 1000 for i in range(self.optimization_horizon)]
