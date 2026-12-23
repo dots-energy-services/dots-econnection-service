@@ -310,18 +310,24 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
 
         return phases
 
-    def get_ems_schedule(self, problem : PortfolioOptimizationProblem):
+    def get_ems_schedule(self, problem : PortfolioOptimizationProblem, esdl_id : EsdlId):
+        portfolio = self.asset_portfolios[esdl_id]
         e_demand_schedule = [problem.get_model_parameter_value('p_edemand', i) * 1000 for i in range(self.optimization_horizon)]
         pv_schedule = [self.get_power_value_pv_at_index(problem, i) for i in range(self.optimization_horizon)]
         ev_schedule = [self.get_power_value_ev_at_index(problem, i) for i in range(self.optimization_horizon)]
-        hp_schedule = [problem.get_value_from_component_at_time_index('p_hhp', i) * 1000 for i in range(self.optimization_horizon)]
+        hp_schedule = [0.0 for _ in range(self.optimization_horizon)]
+        if 'HeatPump' in portfolio:
+            hp_schedule = [problem.get_value_from_component_at_time_index('p_hp', i) * 1000 for i in range(self.optimization_horizon)]
+        if 'HybridHeatPump' in portfolio:
+            hp_schedule = [problem.get_value_from_component_at_time_index('p_hhp', i) * 1000 for i in range(self.optimization_horizon)]
+
         battery_schedule = [self.get_power_value_battery_at_index_in_w(problem, i) for i in range(self.optimization_horizon)]
         return EmsSchedule(e_demand_schedule, pv_schedule, hp_schedule, ev_schedule, battery_schedule)
 
 
     def get_return_values_ems(self, esdl_id : EsdlId, simulation_time : datetime, problem : PortfolioOptimizationProblem):
         ret_val = self.store_and_get_current_state_variables_optimization_problem(problem, esdl_id, simulation_time)
-        schedule = self.get_ems_schedule(problem)
+        schedule = self.get_ems_schedule(problem, esdl_id)
         self.append_power_values(esdl_id, simulation_time, ret_val, schedule, 0)
 
         return ret_val
@@ -871,7 +877,6 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
             p, q = self.get_p_q_3ph_from_asset(asset_portfolio, 'HybridHeatPump', p_hhp_w)
             aggregated_active_power += p
             aggregated_reactive_power += q
-
 
         if 'EVChargingStation' in asset_portfolio:
             p_ev_w = schedule.ev_schedule[index_to_get]
