@@ -358,9 +358,6 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
                 power_values_at_index = self.get_total_active_and_reactive_power_values_from_schedule(schedule, esdl_id, i)
                 prognosis_aggregated_active_power.append(power_values_at_index['aggregated_reactive_power'])
                 prognosis_aggregated_reactive_power.append(power_values_at_index['aggregated_reactive_power'])
-        else:
-            prognosis_aggregated_active_power = []
-            prognosis_aggregated_reactive_power = []
 
         ret_val['prognosis_aggregated_active_power'] = json.dumps(prognosis_aggregated_active_power)
         ret_val['prognosis_aggregated_reactive_power'] = json.dumps(prognosis_aggregated_reactive_power)
