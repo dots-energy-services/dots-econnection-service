@@ -142,6 +142,26 @@ class TestEmsOptimization(EmsTest):
         gass_consumption_datapoint : SimulaitonDataPoint = next(dp for dp in service.influx_connector.data_points if dp.output_name == "hhp_gass_consumption")
         self.assertGreater(gass_consumption_datapoint.value, q_hot_water / 10 )
 
+    def test_given_redispatch_and_congestion_signal_active_then_optimization_builds_correctly(self):
+        energy_system = self.load_esdl_file(str(Path(__file__).parent / 'with_ems' / 'test-hhp-gass-consumption.esdl'))
+
+        service = self.init_e_connection_service(energy_system)
+        edemand_param = self.get_default_set_params()
+
+        edemand_param["redispatch_signal"] = [2*1.0e-6 for _ in range(4)]
+        edemand_param["congestion_signal"] = [0.0 for _ in range(6)] + [2*1.0e-6 for _ in range(4)] + [0.0 for _ in range(38)]
+
+        for i in range(48):
+            service.calculate_dispatch(edemand_param, datetime(2024,1,1, 0, 15, 0), TimeStepInformation(1 + i, 192), "1412f71f-a9d2-4c66-a834-385cf91c3767", energy_system)
+            edemand_param["redispatch_signal"] = []
+            edemand_param["congestion_signal"] = []
+        
+        redispatch_dp = [dp for dp in service.influx_connector.data_points if dp.output_name == "redispatch_signal" and dp.value > 0.0 ]
+        congestion_singal_dp = [dp for dp in service.influx_connector.data_points if dp.output_name == "congestion_signal" and dp.value > 0.0]
+
+        self.assertEqual(len(redispatch_dp), 4)
+        self.assertEqual(len(congestion_singal_dp), 4)
+
     def test_given_hybrid_heat_pump_is_present_then_gass_consumption_for_hot_water_is_calculated(self):
         energy_system = self.load_esdl_file(str(Path(__file__).parent / 'with_ems' / 'test-hhp-gass-consumption.esdl'))
         service = self.init_e_connection_service(energy_system)

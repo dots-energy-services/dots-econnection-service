@@ -80,6 +80,10 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
             SubscriptionDescription(esdl_type="EnergySystem",
                                     input_name="redispatch_signal",
                                     input_unit="KW",
+                                    input_type=h.HelicsDataType.VECTOR),
+            SubscriptionDescription(esdl_type="EnergySystem",
+                                    input_name="congestion_signal",
+                                    input_unit="KW",
                                     input_type=h.HelicsDataType.VECTOR)
         ]
 
@@ -178,6 +182,8 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
         self.sh_heating_demand_profiles: dict[EsdlId, ParsedTimeSeriesProfile] = {}
         self.optimization_problems : dict[EsdlId, PortfolioOptimizationProblem] = {}
         self.no_ems_schedules : dict[EsdlId, NoEmsSchedule] = {}
+        self.congestion_signals : dict[EsdlId, list[float]] = {}
+        self.redispatch_signals : dict[EsdlId, list[float]] = {}
 
         # Fixed global data, the same for all econnections
         self.optimization_horizon = 48  # number of time steps
@@ -375,6 +381,11 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
         LOGGER.debug(f"Params: {param_dict}")
         scaled_param_dict = self.apply_scaling_to_input_params_calculate_dispatch(param_dict)
         redispatch_signal = get_single_param_with_name(param_dict, 'redispatch_signal', [])
+        congestion_signal = get_single_param_with_name(param_dict, 'congestion_signal', [])
+        if len(congestion_signal) > 0:
+            self.congestion_signals[esdl_id] = congestion_signal
+        if len(redispatch_signal) > 0:
+            self.redispatch_signals[esdl_id] = redispatch_signal
 
         # START user calc
 
@@ -523,9 +534,21 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
                                             self.static_bw_price_high,
                                             self.static_bw_powers[esdl_id])
 
-        if len(redispatch_signal_kw) > 0 and self.congestion_management_active:
-            LOGGER.debug(f"setting congestion signal: {redispatch_signal_kw} kW")
-            problem.create_static_bw_tariff_1_hour(redispatch_signal_kw)
+        congestion_signal = self.congestion_signals.get(esdl_id, [])
+        redispatch_signal = self.redispatch_signals.get(esdl_id, [])
+        congestion_signal_to_set = self.create_combined_congestion_signal(congestion_signal, redispatch_signal)
+
+        if len(congestion_signal_to_set) > 0 and self.congestion_management_active:
+            LOGGER.debug(f"setting congestion signal: {congestion_signal_to_set} kW")
+            problem.create_static_congestion_signal(congestion_signal_to_set)
+            congestion_signal_to_write = 0.0
+            redispatch_signal_to_write = 0.0
+            if len(congestion_signal) > 0:
+                congestion_signal_to_write = congestion_signal.pop(0)
+            if len(redispatch_signal) > 0:
+                redispatch_signal_to_write = redispatch_signal.pop(0)
+            self.influx_connector.set_time_step_data_point(esdl_id, "congestion_signal", simulation_time, congestion_signal_to_write)
+            self.influx_connector.set_time_step_data_point(esdl_id, "redispatch_signal", simulation_time, redispatch_signal_to_write)
         if self.is_variable_tariff:
             variable_peak_tariff_vals = self.get_variable_tariffs_in_quarterly_values(simulation_time, simulation_time + timedelta(seconds=self.optimization_horizon * self.ems_time_step_seconds), self.ems_time_step_seconds)
             problem.create_variable_tariff(variable_peak_tariff_vals, self.variable_tariff_rate)
@@ -536,6 +559,20 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
         problem.create_objective_function()
 
         return problem
+
+    def create_combined_congestion_signal(self, congestion_signal : list[float], redispatch_signal : list[float]) -> list[float]:
+        congestion_signal_to_set = []
+        for con, re in zip(congestion_signal, redispatch_signal):
+            if con > 0 and re > 0:
+                congestion_signal_to_set.append(min(con, re))
+            else:
+                congestion_signal_to_set.append(max(con, re))
+
+        if len(congestion_signal) > len(redispatch_signal):
+            congestion_signal_to_set = congestion_signal_to_set + congestion_signal[len(congestion_signal_to_set):]
+        if len(congestion_signal) <= len(redispatch_signal):
+            congestion_signal_to_set = congestion_signal_to_set + redispatch_signal[len(congestion_signal_to_set):]
+        return congestion_signal_to_set
 
     def add_price_increase_to_equal_prices(self, da_slice_eur_mwh : list[float]):
         i = 0

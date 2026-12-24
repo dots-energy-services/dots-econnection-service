@@ -989,13 +989,13 @@ class PortfolioOptimizationProblem:
     def _create_static_bw_tariff(self,
                                 static_bw_price_low: float,
                                 static_bw_price_high: float,
-                                static_bw_powers_kw: list[float],
-                                time_index : pyo.RangeSet):
+                                static_bw_powers_kw: dict,
+                                time_index : pyo.Set):
 
         self._create_initial_grid_costs()
         self._set_or_add_model_parameter("static_bw_price_low", static_bw_price_low, domain=pyo.NonNegativeReals)
         self._set_or_add_model_parameter("static_bw_price_high", static_bw_price_high, domain=pyo.NonNegativeReals)
-        self._set_or_add_model_parameter("static_bw_power", self.it2dict(static_bw_powers_kw), domain=pyo.NonNegativeReals, time_index=time_index)
+        self._set_or_add_model_parameter("static_bw_power", static_bw_powers_kw, domain=pyo.NonNegativeReals, time_index=time_index)
         self.model.static_bw_costs = pyo.Var(time_index, within=pyo.NonNegativeReals, initialize=0)
 
         self.model.con_bw_low = pyo.Constraint(
@@ -1018,13 +1018,18 @@ class PortfolioOptimizationProblem:
                                     static_bw_power: float):
 
         bw_powers = [static_bw_power for _ in self.model.time_index_p]
-        self._create_static_bw_tariff(static_bw_price_low, static_bw_price_high, bw_powers, self.model.time_index_p)
+        self._create_static_bw_tariff(static_bw_price_low, static_bw_price_high, self.it2dict(bw_powers), self.model.time_index_p)
 
-    def create_static_bw_tariff_1_hour(self,
-                                        static_bw_power_kw: list[float]):
+    def create_static_congestion_signal(self, static_bw_power_kw: list[float]):
 
         big_costs_constant = 5000
-        self._create_static_bw_tariff(big_costs_constant, big_costs_constant, static_bw_power_kw, self.model.time_index_1_hour)
+        static_bw_powers_dict = {i : val for i, val in enumerate(static_bw_power_kw) if val > 0.0}
+
+        if self.model.find_component('index_con_signal') is not None:
+            self.model.del_component('index_con_signal')
+
+        self.model.index_con_signal = pyo.Set(initialize=static_bw_powers_dict.keys(), ordered=True)
+        self._create_static_bw_tariff(big_costs_constant, big_costs_constant, static_bw_powers_dict, self.model.index_con_signal )
 
 
     def create_variable_tariff(self, variable_tariff: list, tariff_rate : float):
