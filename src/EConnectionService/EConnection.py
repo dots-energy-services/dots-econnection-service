@@ -112,12 +112,12 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
                                    esdl_type="EConnection", 
                                    output_name="prognosis_aggregated_active_power",
                                    output_unit="W", 
-                                   data_type=h.HelicsDataType.VECTOR),
+                                   data_type=h.HelicsDataType.JSON),
             PublicationDescription(global_flag=True,
                                    esdl_type="EConnection",
                                    output_name="prognosis_aggregated_reactive_power",
                                    output_unit="VAr",
-                                   data_type=h.HelicsDataType.VECTOR),
+                                   data_type=h.HelicsDataType.JSON),
             PublicationDescription(global_flag=True,
                                    esdl_type="EConnection",
                                    output_name="heat_power_to_tank_dhw",
@@ -349,17 +349,21 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
         power_values_at_index = self.get_total_active_and_reactive_power_values_from_schedule(schedule, esdl_id, index_to_start + 1)
         ret_val['predicted_aggregated_active_power'] = power_values_at_index['aggregated_reactive_power']
         ret_val['predicted_aggregated_reactive_power'] = power_values_at_index['aggregated_reactive_power']
-        # if (simulation_time.hour == 0 or simulation_time.hour == 12) and simulation_time.minute == 0:
-        if False:
-            ret_val['prognosis_aggregated_active_power'] = [ret_val['aggregated_active_power'], ret_val['predicted_aggregated_active_power']]
-            ret_val['prognosis_aggregated_reactive_power'] = [ret_val['aggregated_reactive_power'], ret_val['predicted_aggregated_reactive_power']]
+        prognosis_aggregated_active_power = []
+        prognosis_aggregated_reactive_power = []
+        if self._is_prognosis_time(simulation_time):
+            prognosis_aggregated_active_power = [ret_val['aggregated_active_power'], ret_val['predicted_aggregated_active_power']]
+            prognosis_aggregated_reactive_power = [ret_val['aggregated_reactive_power'], ret_val['predicted_aggregated_reactive_power']]
             for i in range(2, self.optimization_horizon):
                 power_values_at_index = self.get_total_active_and_reactive_power_values_from_schedule(schedule, esdl_id, i)
-                ret_val['prognosis_aggregated_active_power'].append(power_values_at_index['aggregated_reactive_power'])
-                ret_val['prognosis_aggregated_reactive_power'].append(power_values_at_index['aggregated_reactive_power'])
+                prognosis_aggregated_active_power.append(power_values_at_index['aggregated_reactive_power'])
+                prognosis_aggregated_reactive_power.append(power_values_at_index['aggregated_reactive_power'])
         else:
-            ret_val['prognosis_aggregated_active_power'] = []
-            ret_val['prognosis_aggregated_reactive_power'] = []
+            prognosis_aggregated_active_power = []
+            prognosis_aggregated_reactive_power = []
+
+        ret_val['prognosis_aggregated_active_power'] = json.dumps(prognosis_aggregated_active_power)
+        ret_val['prognosis_aggregated_reactive_power'] = json.dumps(prognosis_aggregated_reactive_power)
 
     def _is_prognosis_time(self, simulation_time : datetime):
         return (simulation_time.hour == 0 or simulation_time.hour == 12) and simulation_time.minute == 0
