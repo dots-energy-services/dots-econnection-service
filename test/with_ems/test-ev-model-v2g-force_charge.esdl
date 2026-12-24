@@ -206,7 +206,7 @@
           <port xsi:type="esdl:OutPort" id="aa3545f3-8a07-4c96-8f40-97660daa3bba" name="Out" connectedTo="cc54d52d-c95e-43ad-a84d-df8d55f2d343"/>
           <geometry xsi:type="esdl:Point" lat="160.0" lon="236.0" CRS="Simple"/>
         </asset>
-        <asset xsi:type="esdl:EVChargingStation" id="d7b2fd32-f85c-48c8-aeab-9a3c872fdec6" name="chargingstation_Home2" description="{&quot;min_charge_rate_kw&quot;: 4.2, &quot;min_soc_percentage_v2g&quot;: 0.3, &quot;efficiency&quot;: 0.95, &quot;capacity_kwh&quot;: 75.0}" assetType="privateEV" power="11000.0" powerFactor="0.95">
+        <asset xsi:type="esdl:EVChargingStation" id="d7b2fd32-f85c-48c8-aeab-9a3c872fdec6" name="chargingstation_Home2" description="{&quot;min_charge_rate_kw&quot;: 4.2, &quot;min_soc_percentage_v2g&quot;: 0.3, &quot;efficiency&quot;: 0.95, &quot;capacity_kwh&quot;: 15.0, &quot;implements_v2g&quot;: true}" assetType="privateEV" power="11000.0" powerFactor="0.95">
           <port xsi:type="esdl:InPort" id="5a79433e-acb1-4665-97f7-ec445b3482da" connectedTo="3ef9f8b6-a8ab-43d7-a76a-d3360cd57890"/>
           <port xsi:type="esdl:InPort" id="702ae543-c343-4e2b-9d08-966b61d3d322" connectedTo="4d6103cc-4569-451c-991f-00cdd35689ab"/>
           <port xsi:type="esdl:InPort" id="18cf0b06-1891-4895-bbb6-2b8db755d3b0" connectedTo="16b91654-b6d1-452b-93de-39ba8b17ed0c"/>
@@ -258,7 +258,7 @@
         <port xsi:type="esdl:OutPort" id="3cc53031-951b-4db3-a652-8211fa65861a" name="Out">
           <profile xsi:type="esdl:DateTimeProfile">
             <profileQuantityAndUnit xsi:type="esdl:QuantityAndUnitType" physicalQuantity="ENERGY" multiplier="KILO" unit="WATTHOUR"/>
-            <element xsi:type="esdl:ProfileElement" from="2024-01-14T00:13:00.000000" to="2024-01-14T23:43:00.000000" value="4.58"/>
+            <element xsi:type="esdl:ProfileElement" from="2024-01-14T00:13:00.000000" to="2024-01-14T10:43:00.000000" value="1.0"/>
           </profile>
         </port>
       </asset>
