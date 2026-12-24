@@ -1,3 +1,4 @@
+import math
 import time
 
 import esdl
@@ -46,6 +47,8 @@ class PortfolioOptimizationProblem:
         amount_of_binary_time_steps = 6
         self.model.time_index_p = pyo.RangeSet(0, time_params['n_steps'] - 1)
         self.model.time_index_p1 = pyo.RangeSet(0, 0)
+        time_steps_1_hour = math.floor(3600/time_params['dt'])
+        self.model.time_index_1_hour = pyo.RangeSet(0, time_steps_1_hour - 1)
         self.model.time_index_soc = pyo.RangeSet(0, time_params['n_steps'])
         self.model.time_index_bin = pyo.RangeSet(0, amount_of_binary_time_steps - 1)
         self.model.time_index_no_bin = pyo.RangeSet(amount_of_binary_time_steps, time_params['n_steps'] - 1)
@@ -142,7 +145,7 @@ class PortfolioOptimizationProblem:
         # Variables
         if not self.init_ev:
             self.model.soc_ev = pyo.Var(self.model.time_index_soc, within=pyo.NonNegativeReals,
-                                        initialize=ev_params.current_soc_kwh)
+                                        initialize=0)
             self.model.p_ev = pyo.Var(self.model.time_index_p, within=pyo.NonNegativeReals, initialize=0)
             self.model.z_ch_ev = pyo.Var(self.model.time_index_p, domain=lambda m, t: pyo.Binary if t in m.time_index_bin else pyo.UnitInterval, initialize=0)
 
@@ -986,24 +989,24 @@ class PortfolioOptimizationProblem:
     def _create_static_bw_tariff(self,
                                 static_bw_price_low: float,
                                 static_bw_price_high: float,
-                                static_bw_power_kw: float,
+                                static_bw_powers_kw: list[float],
                                 time_index : pyo.RangeSet):
 
         self._create_initial_grid_costs()
         self._set_or_add_model_parameter("static_bw_price_low", static_bw_price_low, domain=pyo.NonNegativeReals)
         self._set_or_add_model_parameter("static_bw_price_high", static_bw_price_high, domain=pyo.NonNegativeReals)
-        self._set_or_add_model_parameter("static_bw_power", static_bw_power_kw, domain=pyo.NonNegativeReals)
+        self._set_or_add_model_parameter("static_bw_power", self.it2dict(static_bw_powers_kw), domain=pyo.NonNegativeReals, time_index=time_index)
         self.model.static_bw_costs = pyo.Var(time_index, within=pyo.NonNegativeReals, initialize=0)
 
         self.model.con_bw_low = pyo.Constraint(
             time_index, rule=lambda m, t:
             # eur/kWh x kWh
-            m.static_bw_price_low * (- (m.e_buy[t] + m.e_sell[t]) - m.static_bw_power * m.dt) <= m.static_bw_costs[t])
+            m.static_bw_price_low * (- (m.e_buy[t] + m.e_sell[t]) - m.static_bw_power[t] * m.dt) <= m.static_bw_costs[t])
 
         self.model.con_bw_high = pyo.Constraint(
             time_index, rule=lambda m, t:
             # eur/kWh x kWh
-            m.static_bw_price_high * ((m.e_buy[t] + m.e_sell[t]) - m.static_bw_power * m.dt) <= m.static_bw_costs[t])
+            m.static_bw_price_high * ((m.e_buy[t] + m.e_sell[t]) - m.static_bw_power[t] * m.dt) <= m.static_bw_costs[t])
 
         self.model.con_total_static_bw_costs = pyo.Constraint(
             rule=lambda m: m.total_static_bw_costs == sum(m.static_bw_costs[t] for t in time_index))
@@ -1014,13 +1017,14 @@ class PortfolioOptimizationProblem:
                                     static_bw_price_high: float,
                                     static_bw_power: float):
 
-        self._create_static_bw_tariff(static_bw_price_low, static_bw_price_high, static_bw_power, self.model.time_index_p)
+        bw_powers = [static_bw_power for _ in self.model.time_index_p]
+        self._create_static_bw_tariff(static_bw_price_low, static_bw_price_high, bw_powers, self.model.time_index_p)
 
-    def create_static_bw_tariff_1_time_step(self,
-                                        static_bw_power_kw: float):
+    def create_static_bw_tariff_1_hour(self,
+                                        static_bw_power_kw: list[float]):
 
         big_costs_constant = 5000
-        self._create_static_bw_tariff(big_costs_constant, big_costs_constant, static_bw_power_kw, self.model.time_index_p1)
+        self._create_static_bw_tariff(big_costs_constant, big_costs_constant, static_bw_power_kw, self.model.time_index_1_hour)
 
 
     def create_variable_tariff(self, variable_tariff: list, tariff_rate : float):

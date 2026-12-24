@@ -26,7 +26,7 @@ def simulator_environment_e_connection():
 
 class TestEmsServicePerformance(EmsTest):
 
-    def plot_simulation_and_store_dispatch_datapoints(self, service, congestion_signal_out):
+    def plot_simulation_and_store_dispatch_datapoints(self, service, redispatch_signal_out):
         data_points = service.influx_connector.data_points
         data_points_dispatch = [
             data_point for data_point in data_points
@@ -59,12 +59,12 @@ class TestEmsServicePerformance(EmsTest):
             axis.set_ylabel("Value")
             axis.legend()
 
-        to_store_in_csv["congestion_signal"] = congestion_signal_out
+        to_store_in_csv["redispatch_signal"] = redispatch_signal_out
         axes[-1].plot(
             [data_point.datapoint_time for data_point in output_data_points],
-            congestion_signal_out,
+            redispatch_signal_out,
             label=output_name)
-        axes[-1].set_title("congestion_signal")
+        axes[-1].set_title("redispatch_signal")
 
         pd.DataFrame(to_store_in_csv).to_csv(Path(__file__).parent / "simulation_dispatch_values.csv", index=False)
         figure.autofmt_xdate()
@@ -88,16 +88,16 @@ class TestEmsServicePerformance(EmsTest):
         service = self.init_e_connection_service(energy_system)
         start_date_time = datetime(2024,1,14, 0, 0, 0)
         store_and_plot_results = False
-        congestion_signal_out = []
+        redispatch_signal_out = []
         random.seed(42)
         for i in range(0, 7*96):
             number = random.randint(1, 4)
             if number == 4:
-                edemand_param["congestion_signal"] = 0.0
+                edemand_param["redispatch_signal"] = []
             else:
-                edemand_param["congestion_signal"] = 0
+                edemand_param["redispatch_signal"] = []
 
-            congestion_signal_out.append(edemand_param["congestion_signal"])
+            redispatch_signal_out.append(edemand_param["redispatch_signal"])
             date_time = start_date_time + timedelta(seconds=i*900)
             date_time_to = start_date_time + timedelta(seconds=(i+48)*900)
             e_demand_slice = e_demand_profile.get_data(date_time, date_time_to)
@@ -134,7 +134,7 @@ class TestEmsServicePerformance(EmsTest):
 
         print(f"Total optimization time: {init_time_datapoints + op_time_datapoints} seconds")
         if store_and_plot_results:
-            self.plot_simulation_and_store_dispatch_datapoints(service, congestion_signal_out)
+            self.plot_simulation_and_store_dispatch_datapoints(service, redispatch_signal_out)
 
 
 

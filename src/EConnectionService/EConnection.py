@@ -78,9 +78,9 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
                                     input_unit="EURO/MWh",
                                     input_type=h.HelicsDataType.VECTOR),
             SubscriptionDescription(esdl_type="EnergySystem",
-                                    input_name="congestion_signal",
+                                    input_name="redispatch_signal",
                                     input_unit="KW",
-                                    input_type=h.HelicsDataType.DOUBLE)
+                                    input_type=h.HelicsDataType.VECTOR)
         ]
 
         publication_values = [
@@ -93,7 +93,7 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
                                    esdl_type="EConnection",
                                    output_name="aggregated_reactive_power",
                                    output_unit="VAr",
-                                   data_type=h.HelicsDataType.VECTOR),            
+                                   data_type=h.HelicsDataType.VECTOR),
             PublicationDescription(global_flag=True, 
                                    esdl_type="EConnection", 
                                    output_name="predicted_aggregated_active_power",
@@ -374,17 +374,17 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
         """
         LOGGER.debug(f"Params: {param_dict}")
         scaled_param_dict = self.apply_scaling_to_input_params_calculate_dispatch(param_dict)
-        congestion_signal = get_single_param_with_name(param_dict, 'congestion_signal', False)
+        redispatch_signal = get_single_param_with_name(param_dict, 'redispatch_signal', [])
 
         # START user calc
 
         # Create problem if there is an EMS
         # If not: set load to the baseload and set all dispatch to 0
-        if congestion_signal > 0 or self._is_prognosis_time(simulation_time) or esdl_id not in self.optimization_problems:
+        if len(redispatch_signal) > 0 or self._is_prognosis_time(simulation_time) or esdl_id not in self.optimization_problems:
             self.off_set_plan = time_step_number.current_time_step_number % self.amount_plan_time_steps
 
         if self.got_ems[esdl_id] and time_step_number.current_time_step_number % self.amount_plan_time_steps == self.off_set_plan:
-            problem = self.create_portfolio_optimization_problem(scaled_param_dict, time_step_number, esdl_id, congestion_signal, simulation_time)
+            problem = self.create_portfolio_optimization_problem(scaled_param_dict, time_step_number, esdl_id, redispatch_signal, simulation_time)
 
             # Solve problem
             time_to_solve, time_to_init = problem.solve(mip_gap=0.01)
@@ -407,7 +407,7 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
                                               param_dict: dict,
                                               time_step_number: TimeStepInformation,
                                               esdl_id: EsdlId,
-                                              congestion_signal_kw : float,
+                                              redispatch_signal_kw : float,
                                               simulation_time : datetime):
         """
         Builds the optimization problem in the following steps:
@@ -523,9 +523,9 @@ class CalculationServiceEConnection(HelicsSimulationExecutor):
                                             self.static_bw_price_high,
                                             self.static_bw_powers[esdl_id])
 
-        if congestion_signal_kw > 0 and self.congestion_management_active:
-            LOGGER.debug(f"setting congestion signal: {congestion_signal_kw} kW")
-            problem.create_static_bw_tariff_1_time_step(congestion_signal_kw)
+        if len(redispatch_signal_kw) > 0 and self.congestion_management_active:
+            LOGGER.debug(f"setting congestion signal: {redispatch_signal_kw} kW")
+            problem.create_static_bw_tariff_1_hour(redispatch_signal_kw)
         if self.is_variable_tariff:
             variable_peak_tariff_vals = self.get_variable_tariffs_in_quarterly_values(simulation_time, simulation_time + timedelta(seconds=self.optimization_horizon * self.ems_time_step_seconds), self.ems_time_step_seconds)
             problem.create_variable_tariff(variable_peak_tariff_vals, self.variable_tariff_rate)

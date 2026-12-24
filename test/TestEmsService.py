@@ -1,18 +1,14 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 import math
 from pathlib import Path
-import random
 from typing import List
 import unittest
 
 import esdl
 import matplotlib.pyplot as plt
-import numpy as np
-import pandas as pd
 from EConnectionService.EConnection import CalculationServiceEConnection
 from dots_infrastructure.DataClasses import SimulaitonDataPoint, SimulatorConfiguration, TimeStepInformation
-from dots_infrastructure.EsdlProfileParsingClasses import ParsedTimeSeriesProfile
 from dots_infrastructure.test_infra.InfluxDBMock import InfluxDBMock
 import helics as h
 from esdl.esdl_handler import EnergySystemHandler
@@ -32,7 +28,7 @@ class EmsTestParam:
     esdl_id : str
     expected_outcomes : List[str]
     esdl_file : str
-    congestion_signal_kw : float = 0.0
+    redispatch_signal_kw : list[float] = field(default_factory=list)
 
 class EmsTest(unittest.TestCase):
 
@@ -111,8 +107,8 @@ class TestEmsOptimization(EmsTest):
             EmsTestParam("1412f71f-a9d2-4c66-a834-385cf91c3767", ["aggregated_active_power", "aggregated_reactive_power", "heat_power_to_buffer_hhp", "heat_power_to_house_hhp", "predicted_aggregated_active_power", "predicted_aggregated_reactive_power"], str(Path(__file__).parent / 'with_ems' / 'test-variable-peak-tariff.esdl')),
             EmsTestParam("5c19dcff-b004-4644-99b9-f42d15a34f3a", ["heat_power_to_tank_dhw", "heat_power_to_buffer", "heat_power_to_dhw", "heat_power_to_house", "aggregated_active_power", "aggregated_reactive_power", "predicted_aggregated_active_power", "predicted_aggregated_reactive_power"], str(Path(__file__).parent / 'with_ems' / 'test-peak-tariff.esdl')),
             EmsTestParam("1412f71f-a9d2-4c66-a834-385cf91c3767", ["aggregated_active_power", "aggregated_reactive_power", "heat_power_to_buffer_hhp", "heat_power_to_house_hhp", "predicted_aggregated_active_power", "predicted_aggregated_reactive_power"], str(Path(__file__).parent / 'with_ems' / 'test-peak-tariff.esdl')),
-            EmsTestParam("5c19dcff-b004-4644-99b9-f42d15a34f3a", ["heat_power_to_tank_dhw", "heat_power_to_buffer", "heat_power_to_dhw", "heat_power_to_house", "aggregated_active_power", "aggregated_reactive_power", "predicted_aggregated_active_power", "predicted_aggregated_reactive_power"], str(Path(__file__).parent / 'with_ems' / 'test-no-tariff.esdl'), 0),
-            EmsTestParam("5c19dcff-b004-4644-99b9-f42d15a34f3a", ["heat_power_to_tank_dhw", "heat_power_to_buffer", "heat_power_to_dhw", "heat_power_to_house", "aggregated_active_power", "aggregated_reactive_power", "predicted_aggregated_active_power", "predicted_aggregated_reactive_power"], str(Path(__file__).parent / 'with_ems' / 'test-no-tariff.esdl'), 2*1.0e-6)
+            EmsTestParam("5c19dcff-b004-4644-99b9-f42d15a34f3a", ["heat_power_to_tank_dhw", "heat_power_to_buffer", "heat_power_to_dhw", "heat_power_to_house", "aggregated_active_power", "aggregated_reactive_power", "predicted_aggregated_active_power", "predicted_aggregated_reactive_power"], str(Path(__file__).parent / 'with_ems' / 'test-no-tariff.esdl'), []),
+            EmsTestParam("5c19dcff-b004-4644-99b9-f42d15a34f3a", ["heat_power_to_tank_dhw", "heat_power_to_buffer", "heat_power_to_dhw", "heat_power_to_house", "aggregated_active_power", "aggregated_reactive_power", "predicted_aggregated_active_power", "predicted_aggregated_reactive_power"], str(Path(__file__).parent / 'with_ems' / 'test-no-tariff.esdl'), [2*1.0e-6 for _ in range(4)])
         ]
 
         for i in range(0, len(test_examples)):
@@ -123,21 +119,21 @@ class TestEmsOptimization(EmsTest):
                 service = self.init_e_connection_service(energy_system)
 
                 edemand_param = self.get_default_set_params()
-                edemand_param["congestion_signal"] = test_param.congestion_signal_kw
+                edemand_param["redispatch_signal"] = test_param.redispatch_signal_kw
 
                 # Execute
                 ret_val = service.calculate_dispatch(edemand_param, datetime(2024,1,14, 0, 15, 0), TimeStepInformation(1,96), test_param.esdl_id, energy_system)
                 for expected_outcome in test_param.expected_outcomes:
                     self.assertIn(expected_outcome, ret_val.keys())
 
-    def test_given_congestion_signal_active_and_hybrid_heat_pump_is_present_and_gass_is_cheapest_then_gass_consumption_is_at_least_hot_water_demand(self):
+    def test_given_redispatch_signal_active_and_hybrid_heat_pump_is_present_and_gass_is_cheapest_then_gass_consumption_is_at_least_hot_water_demand(self):
         energy_system = self.load_esdl_file(str(Path(__file__).parent / 'with_ems' / 'test-hhp-gass-consumption.esdl'))
         service = self.init_e_connection_service(energy_system)
 
         edemand_param = self.get_default_set_params()
         edemand_param["house_temperatures"] = [292.85, 278.3497627218783]
         edemand_param["buffer_temperature"] = 298.15
-        edemand_param["congestion_signal"] = 2*1.0e-6
+        edemand_param["redispatch_signal"] = [2*1.0e-6 for _ in range(4)]
         edemand_param["potential_active_power"] = [0.0] * 48
 
         # Execute
@@ -153,7 +149,7 @@ class TestEmsOptimization(EmsTest):
         edemand_param = self.get_default_set_params()
         edemand_param["house_temperatures"] = [292.85, 278.3497627218783]
         edemand_param["buffer_temperature"] = 298.15
-        edemand_param["congestion_signal"] = 0.0
+        edemand_param["redispatch_signal"] = []
     
         # Execute
         ret_val = service.calculate_dispatch(edemand_param, datetime(2024,1,1, 1, 45, 0), TimeStepInformation(24,96), "1412f71f-a9d2-4c66-a834-385cf91c3767", energy_system)

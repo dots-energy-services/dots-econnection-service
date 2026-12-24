@@ -23,7 +23,7 @@ class EmsTestParam:
     esdl_id : str
     expected_outcomes : List[str]
     esdl_file : str
-    congestion_signal_kw : float = 0.0
+    redispatch_signal_kw : float = 0.0
 
 
 class TestEmsWithoutOptimization(EmsTest):
